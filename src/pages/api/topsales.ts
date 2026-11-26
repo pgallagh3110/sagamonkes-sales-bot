@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from "next";
 import { getClient } from "../../../utils/mongoConnect";
+import { ImageFile, downloadFirstImage, postDiscordWithImage } from "../../../utils/media";
 
 const dbCollection = 'sales';
 
@@ -34,22 +35,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const topSale = topSales[0];
 
+    // Only post with the top sale's actual image
+    const image = await downloadFirstImage([topSale.image]);
+    if (!image) {
+      console.error("Top sale image not available, not posting:", topSale.image);
+      return res.status(503).json({ error: "Top sale image not available, try again" });
+    }
+
     const embed = {
       content: null,
       embeds: [{
         title: 'Top Saga Monke 24hr Sales',
         color: 16486972,
         fields: embedFields,
-        image: { url: topSale.image },
+        // image + footer icon are attached as files by postDiscordWithImage
         timestamp: new Date().toISOString(),
-        footer: {
-          text: "MonkeSales: 24hr Sales",
-          icon_url: "https://media.discordapp.net/attachments/1058514014092668958/1248039086930006108/logo.png?ex=66623679&is=6660e4f9&hm=f68083d86a2856a80cb4d04bdb71e2361f39bf5cf136dd293b24346a8b051827&=&format=webp&quality=lossless&width=487&height=487"
-        }
+        footer: { text: "MonkeSales: 24hr Sales" }
       }],
     };
 
-    await sendToDiscord(embed);
+    await sendToDiscord(embed, image);
 
     res.status(200).json({ message: 'Success' });
   } catch (error) {
@@ -58,7 +63,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 }
 
-async function sendToDiscord(embed: any) {
+async function sendToDiscord(embed: any, image: ImageFile) {
   const webhook = process.env.DISCORD_WEBHOOK;
 
   if (!webhook) {
@@ -66,15 +71,6 @@ async function sendToDiscord(embed: any) {
     return;
   }
 
-  const response = await fetch(webhook, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(embed),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Discord webhook response not OK: ${response.statusText}`);
-  }
-
-  console.log("Discord response status:", response.status);
+  await postDiscordWithImage(webhook, embed, image);
+  console.log("Discord top sales posted");
 }

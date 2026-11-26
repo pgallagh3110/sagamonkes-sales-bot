@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from "next";
 import axios from "axios";
+import { downloadFirstImage, postDiscordWithImage } from "../../../utils/media";
 
 const rpc = `https://rpc.helius.xyz/?api-key=${process.env.HELIUS_KEY}`;
 const SHYFT_API_KEY = process.env.SHYFT_API_KEY as string;
@@ -113,10 +114,22 @@ export default async function handler(
 
       const formattedDate = formatDate(parsed.result.timestamp);
 
-      const response = await fetch(webhook, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // Only post once we have the actual image file in hand
+      const image = await downloadFirstImage([
+        token?.content?.links?.image,
+        token?.content?.files?.[0]?.uri,
+        token?.content?.files?.[0]?.cdn_uri,
+      ]);
+      if (!image) {
+        console.error("Sale image not available, not posting:", mintAddress);
+        // Let a webhook redelivery try again instead of treating it as a duplicate
+        delete requestCache[firstSignature];
+        return res.status(503).json({ error: "Image not available" });
+      }
+
+      await postDiscordWithImage(
+        webhook,
+        {
           content: null,
           embeds: [{
             title: `${token.content.metadata.name} has sold!`,
@@ -128,19 +141,14 @@ export default async function handler(
               { name: "Buyer", value: `${buyer}`, inline: false },
               { name: "Seller", value: `${seller}`, inline: false }
             ],
-            image: { url: token.content.files[0].uri },
+            // image + footer icon are attached as files by postDiscordWithImage
             timestamp: new Date().toISOString(),
-            footer: { text: "MonkeSales", icon_url: "https://media.discordapp.net/attachments/1058514014092668958/1248039086930006108/logo.png?ex=66623679&is=6660e4f9&hm=f68083d86a2856a80cb4d04bdb71e2361f39bf5cf136dd293b24346a8b051827&=&format=webp&quality=lossless&width=487&height=487" }
+            footer: { text: "MonkeSales" }
           }],
-        }),
-      });
-
-      console.log("Discord response status:", response.status);
-      if (!response.ok) {
-        const responseBody = await response.text();
-        console.error(`Discord webhook response not OK: ${response.statusText}, Body: ${responseBody}`);
-        throw new Error(`Discord webhook response not OK: ${response.statusText}`);
-      }
+        },
+        image
+      );
+      console.log("Discord sale posted:", mintAddress);
 
       res.status(200).json({ message: "Success" });
     } catch (err) {

@@ -2,6 +2,7 @@ import { NextApiRequest, NextApiResponse } from "next";
 import { getClient } from "../../../utils/mongoConnect";
 import metadata from "../../../utils/metadata.json";  // Import metadata.json
 import traitData from "../../../utils/traits";
+import { ImageFile, downloadFirstImage, postDiscordWithImage } from "../../../utils/media";
 
 export const maxDuration = 60; // 60 seconds
 export const dynamic = "force-dynamic";
@@ -114,11 +115,18 @@ export default async function handler(
 
         newActivity.nft_details = nftDetails;
 
-        // Insert the new activity into the database
-        await collection.insertOne(newActivity);
+        // Only post once the image is downloadable. If it isn't, don't record
+        // the listing, so the next run retries it.
+        const image = await downloadFirstImage([activity.image]);
+        if (!image) {
+          console.warn(`Image not available yet for ${nftAddress}, will retry next run`);
+          continue;
+        }
 
-        // Send to Discord
-        await sendToDiscord({ ...activity, nft_details: nftDetails });
+        // Send to Discord, then record it
+        await sendToDiscord({ ...activity, nft_details: nftDetails }, image);
+
+        await collection.insertOne(newActivity);
 
         await delay(500); // 0.5-second delay
       }
@@ -131,7 +139,7 @@ export default async function handler(
   }
 }
 
-async function sendToDiscord(activity: any) {
+async function sendToDiscord(activity: any, imageFile: ImageFile) {
   const webhook = process.env.DISCORD_WEBHOOK_2;
 
   if (!webhook) {
@@ -190,26 +198,13 @@ async function sendToDiscord(activity: any) {
           { name: "Seller", value: `${seller_address}`, inline: false },
           { name: "Attributes", value: traits, inline: false },
         ],
-        image: { url: activity.image },
+        // image + footer icon are attached as files by postDiscordWithImage
         timestamp: new Date().toISOString(),
-        footer: {
-          text: `Listed on ${marketplace}`,
-          icon_url:
-            "https://media.discordapp.net/attachments/1058514014092668958/1248039086930006108/logo.png?format=webp&quality=lossless&width=487&height=487",
-        },
+        footer: { text: `Listed on ${marketplace}` },
       },
     ],
   };
 
-  const response = await fetch(webhook, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(embed),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Discord webhook response not OK: ${response.statusText}`);
-  }
-
-  console.log("Discord response status:", response.status);
+  await postDiscordWithImage(webhook, embed, imageFile);
+  console.log("Discord listing posted:", nft_id);
 }

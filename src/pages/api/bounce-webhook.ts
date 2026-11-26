@@ -1,10 +1,24 @@
 import { NextApiRequest, NextApiResponse } from "next";
 import { getClient } from "../../../utils/mongoConnect";
+import {
+  ImageFile,
+  downloadImage,
+  postDiscordWithImage,
+  sendTelegramPhoto,
+} from "../../../utils/media";
+
+export const maxDuration = 60; // seconds — image resolution may retry
 
 const rpc = `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_KEY}`;
 const MPL_CORE_PROGRAM = "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d";
 const BOUNCE_COLLECTION = "BNsdq1DkgB3PZAfHCZzCxSMuvzypvRKNz4ZA6mJFPmuK";
 const CREATE_V2_DISCRIMINATOR = 0x14; // decimal 20 — confirmed from on-chain tx
+
+// How long to keep trying to get a downloadable image before giving up.
+// Must stay comfortably under maxDuration so posting still has time.
+const IMAGE_DEADLINE_MS = 40_000;
+const IMAGE_RETRY_DELAY_MS = 3_000;
+
 
 // Base58 decode without BigInt — returns first byte of decoded data
 function base58FirstByte(s: string): number {
@@ -41,6 +55,61 @@ const getAsset = async (mint: string) => {
   return result;
 };
 
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Read the image URL straight from the off-chain metadata JSON
+async function imageFromJsonUri(uri: string): Promise<string> {
+  try {
+    const res = await fetch(uri, { signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) return "";
+    const json = await res.json();
+    return json?.image ?? json?.properties?.files?.[0]?.uri ?? "";
+  } catch {
+    return "";
+  }
+}
+
+// Keep trying until we have actual image bytes in hand, or the deadline passes.
+// Helius may not have indexed the off-chain JSON yet, and the image host may
+// not be serving the file yet, so we try every known source each round.
+async function resolveImage(mint: string) {
+  const deadline = Date.now() + IMAGE_DEADLINE_MS;
+  let asset: any = null;
+  let attempt = 0;
+
+  while (Date.now() < deadline) {
+    attempt++;
+    asset = (await getAsset(mint)) ?? asset;
+
+    const candidates = new Set<string>();
+    const add = (u: unknown) => {
+      if (typeof u === "string" && u.startsWith("http")) candidates.add(u);
+    };
+    add(asset?.content?.links?.image);
+    add(asset?.content?.files?.[0]?.uri);
+    add(asset?.content?.files?.[0]?.cdn_uri);
+    if (asset?.content?.json_uri) {
+      add(await imageFromJsonUri(asset.content.json_uri));
+    }
+
+    for (const url of Array.from(candidates)) {
+      const image = await downloadImage(url);
+      if (image) {
+        console.log(`Image resolved for ${mint} on attempt ${attempt}: ${url}`);
+        return { asset, image };
+      }
+    }
+
+    console.log(
+      `Image not ready for ${mint} (attempt ${attempt}, ${candidates.size} candidate URLs)`
+    );
+    if (Date.now() + IMAGE_RETRY_DELAY_MS >= deadline) break;
+    await delay(IMAGE_RETRY_DELAY_MS);
+  }
+
+  return { asset, image: null };
+}
+
 function formatDate(timestamp: number): string {
   const date = new Date(timestamp * 1000);
   const month = date.getUTCMonth() + 1;
@@ -49,7 +118,7 @@ function formatDate(timestamp: number): string {
   return `${month}/${day}/${year}`;
 }
 
-async function sendTelegram(imageUrl: string | null, caption: string) {
+async function sendTelegram(image: ImageFile, caption: string) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
 
@@ -58,47 +127,18 @@ async function sendTelegram(imageUrl: string | null, caption: string) {
     return;
   }
 
-  const base = `https://api.telegram.org/bot${token}`;
-
-  if (imageUrl) {
-    const res = await fetch(`${base}/sendPhoto`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        photo: imageUrl,
-        caption,
-        parse_mode: "HTML",
-      }),
-    });
-    if (!res.ok) {
-      console.warn("sendPhoto failed, falling back to sendMessage");
-      await sendTelegramText(base, chatId, caption);
-    }
-  } else {
-    await sendTelegramText(base, chatId, caption);
-  }
-}
-
-async function sendTelegramText(base: string, chatId: string, text: string) {
-  await fetch(`${base}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML" }),
-  });
+  await sendTelegramPhoto(token, chatId, image, caption);
 }
 
 async function sendDiscord(
   webhookUrl: string,
   name: string,
   mint: string,
-  imageUrl: string,
+  image: ImageFile,
   buyer: string,
   timestamp: number
 ) {
-  const formattedDate = formatDate(timestamp);
-
-  const embed = {
+  const payload = {
     content: null,
     embeds: [
       {
@@ -106,62 +146,16 @@ async function sendDiscord(
         url: `https://solscan.io/token/${mint}`,
         color: 16486972,
         fields: [
-          { name: ":date:  Claim Date", value: formattedDate, inline: true },
+          { name: ":date:  Claim Date", value: formatDate(timestamp), inline: true },
           { name: "Claimed by", value: buyer, inline: false },
         ],
-        image: { url: imageUrl },
         timestamp: new Date().toISOString(),
-        footer: {
-          text: "BounceSales",
-          icon_url:
-            "https://media.discordapp.net/attachments/1058514014092668958/1248039086930006108/logo.png?ex=66623679&is=6660e4f9&hm=f68083d86a2856a80cb4d04bdb71e2361f39bf5cf136dd293b24346a8b051827&=&format=webp&quality=lossless&width=487&height=487",
-        },
+        footer: { text: "BounceSales" },
       },
     ],
   };
 
-  const res = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(embed),
-  });
-
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Discord webhook error: ${res.statusText} — ${body}`);
-  }
-}
-
-async function storeMint(
-  signature: string,
-  name: string,
-  assetAddress: string,
-  buyer: string,
-  timestamp: number
-) {
-  try {
-    const client = await getClient();
-    const db = client.db();
-    const col = db.collection("bounce_mints");
-    // upsert by signature so restarts can't double-store
-    await col.updateOne(
-      { signature },
-      {
-        $setOnInsert: {
-          signature,
-          name,
-          assetAddress,
-          buyer,
-          blockTime: timestamp,
-          createdAt: new Date(),
-        },
-      },
-      { upsert: true }
-    );
-  } catch (err) {
-    // Don't fail the whole request if DB write fails
-    console.error("Failed to store mint in MongoDB:", err);
-  }
+  await postDiscordWithImage(webhookUrl, payload, image);
 }
 
 export default async function handler(
@@ -184,16 +178,6 @@ export default async function handler(
     if (!signature) {
       console.error("No signature in payload");
       return res.status(400).json({ error: "No signature found" });
-    }
-
-    // Deduplicate via MongoDB — works across serverless instances
-    const client = await getClient();
-    const db = client.db();
-    const col = db.collection("bounce_mints");
-    const existing = await col.findOne({ signature });
-    if (existing) {
-      console.log("Duplicate ignored (DB):", signature.slice(0, 16));
-      return res.status(200).json({ message: "Duplicate ignored" });
     }
 
     // Skip failed transactions
@@ -229,23 +213,49 @@ export default async function handler(
     const buyer: string = accountKeys[0];
     const timestamp: number = rawTx.blockTime ?? 0;
 
-    const asset = await getAsset(assetAddress);
+    // Claim this signature in MongoDB *before* doing slow work, so a webhook
+    // retry arriving mid-processing is treated as a duplicate (no double posts).
+    const client = await getClient();
+    const col = client.db().collection("bounce_mints");
+    const claim = await col.updateOne(
+      { signature },
+      {
+        $setOnInsert: {
+          signature,
+          assetAddress,
+          buyer,
+          blockTime: timestamp,
+          status: "processing",
+          createdAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+    if (claim.upsertedCount === 0) {
+      console.log("Duplicate ignored (DB):", signature.slice(0, 16));
+      return res.status(200).json({ message: "Duplicate ignored" });
+    }
+
+    const { asset, image } = await resolveImage(assetAddress);
     const name: string = asset?.content?.metadata?.name ?? "Bounce NFT";
-    const imageUrl: string =
-      asset?.content?.links?.image ??
-      asset?.content?.files?.[0]?.cdn_uri ??
-      asset?.content?.files?.[0]?.uri ??
-      "";
+
+    // Only post when we have the image in hand — keeps every post consistent
+    if (!image) {
+      console.warn(`No image available for ${name} (${assetAddress}); not posting`);
+      await col.updateOne(
+        { signature },
+        { $set: { name, status: "skipped_no_image" } }
+      );
+      return res.status(200).json({ message: "Skipped: image not available" });
+    }
 
     console.log(`Bounce mint: ${name} | asset: ${assetAddress} | buyer: ${buyer}`);
-
-    const formattedDate = new Date(timestamp * 1000).toLocaleDateString("en-US");
 
     const caption = [
       `<b>${name} has been claimed!</b>`,
       ``,
       `📅 Claim Date`,
-      `${formattedDate}`,
+      `${formatDate(timestamp)}`,
       ``,
       `Claimed by`,
       `${buyer}`,
@@ -255,15 +265,31 @@ export default async function handler(
 
     const discordWebhook = process.env.BOUNCE_DISCORD_WEBHOOK;
 
-    await Promise.all([
-      sendTelegram(imageUrl || null, caption),
-      discordWebhook && imageUrl
-        ? sendDiscord(discordWebhook, name, assetAddress, imageUrl, buyer, timestamp)
+    const results = await Promise.allSettled([
+      sendTelegram(image, caption),
+      discordWebhook
+        ? sendDiscord(discordWebhook, name, assetAddress, image, buyer, timestamp)
         : Promise.resolve(),
-      storeMint(signature, name, assetAddress, buyer, timestamp),
     ]);
 
-    return res.status(200).json({ message: "Success" });
+    const errors = results
+      .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+      .map((r) => String(r.reason));
+    errors.forEach((e) => console.error(e));
+
+    await col.updateOne(
+      { signature },
+      {
+        $set: {
+          name,
+          imageUrl: image.sourceUrl,
+          status: errors.length ? "post_error" : "posted",
+          ...(errors.length ? { errors } : {}),
+        },
+      }
+    );
+
+    return res.status(200).json({ message: errors.length ? "Posted with errors" : "Success" });
   } catch (err) {
     console.error("Error processing Bounce webhook:", err);
     return res.status(500).json({ error: "Internal Server Error" });
