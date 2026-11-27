@@ -1,4 +1,6 @@
 import { NextApiRequest, NextApiResponse } from "next";
+import { randomUUID } from "crypto";
+import type { Collection } from "mongodb";
 import { getClient } from "../../../utils/mongoConnect";
 import { ImageFile, downloadFirstImage, postDiscordWithImage } from "../../../utils/media";
 import metadata from "../../../utils/metadata.json";
@@ -32,9 +34,16 @@ const RPC_URL = `https://mainnet.helius-rpc.com/?api-key=${HELIUS_KEY}`;
 const PARSE_URL = `https://api-mainnet.helius-rpc.com/v0/transactions?api-key=${HELIUS_KEY}`;
 
 const CURSOR_ID = "saga-monke-sales-cursor";
+const LOCK_ID = "saga-monke-run-lock";
 const FIRST_RUN_LOOKBACK_SECONDS = 60 * 60; // first ever run: only post the last hour
 const MAX_IMAGE_ATTEMPTS = 12; // runs to keep retrying an image before skipping the sale
-const TIME_BUDGET_MS = 45_000; // stop early and let the next run continue
+
+// Timing, measured from the start of the run (maxDuration is 60s):
+const START_NEW_ITEM_BEFORE_MS = 35_000; // don't start another sale/listing after this
+const IMAGE_DEADLINE_MS = 45_000; // give up on an image download by this point
+// Lock lifetime: longer than maxDuration, so a run killed by Vercel can't
+// leave the lock held for more than a minute or so.
+const LOCK_TTL_MS = 70_000;
 
 // Don't post the same Monke's listing again within this many hours of its last
 // posted listing (any seller, any price). Stops quick list/cancel/relist spam.
@@ -172,8 +181,82 @@ function toEvent(tx: any): Sale | null {
 
 const getAsset = (id: string) => rpc("getAsset", { id });
 
+const isDuplicateKey = (err: unknown) => (err as any)?.code === 11000;
+
+// ---- Overlap protection ---------------------------------------------------
+// Several triggers (Helius webhook, cron) can start runs at the same moment.
+// Three layers stop that producing duplicate posts:
+//  1. a run lock: only one run works at a time; others return immediately
+//  2. claim-before-post: a sale/listing is recorded (unique on signature)
+//     *before* it's posted, so only the run that wins the insert posts it
+//  3. an atomic per-Monke listing cooldown claim
+
+// Try to take the run lock. Returns an owner token, or null if another run
+// holds an unexpired lock.
+async function acquireLock(state: Collection<any>): Promise<string | null> {
+  const owner = randomUUID();
+  const now = Date.now();
+  try {
+    await state.updateOne(
+      { _id: LOCK_ID, $or: [{ expiresAt: { $lt: new Date(now) } }, { expiresAt: { $exists: false } }] },
+      { $set: { owner, expiresAt: new Date(now + LOCK_TTL_MS), acquiredAt: new Date(now) } },
+      { upsert: true }
+    );
+    // If the lock was held, the filter doesn't match and the upsert collides
+    // with the existing _id (duplicate key), handled below.
+    return owner;
+  } catch (err) {
+    if (isDuplicateKey(err)) return null;
+    throw err;
+  }
+}
+
+async function releaseLock(state: Collection<any>, owner: string) {
+  await state.deleteOne({ _id: LOCK_ID, owner }).catch((err) =>
+    console.error("Failed to release run lock (it will expire on its own):", err)
+  );
+}
+
+// Unique indexes so two inserts of the same signature can't both succeed.
+// Partial, because records from the old Magic Eden code may lack a signature.
+let indexesReady = false;
+async function ensureIndexes(sales: Collection<any>, listings: Collection<any>) {
+  if (indexesReady) return;
+  const opts = { unique: true, partialFilterExpression: { signature: { $type: "string" } } };
+  for (const [name, col] of [["sales", sales], ["listings", listings]] as const) {
+    try {
+      await col.createIndex({ signature: 1 }, { ...opts, name: "signature_unique" });
+    } catch (err) {
+      // e.g. old duplicate records exist; the run lock still prevents overlap
+      console.error(`Could not create unique signature index on ${name}:`, err);
+    }
+  }
+  indexesReady = true;
+}
+
+// Atomically claim the listing cooldown for a Monke. Returns false if the
+// Monke is still in its cooldown from an earlier posted listing.
+async function claimListingCooldown(
+  cooldowns: Collection<any>,
+  assetId: string,
+  blockTime: number
+): Promise<boolean> {
+  try {
+    await cooldowns.updateOne(
+      { _id: assetId, $or: [{ until: { $lte: blockTime } }, { until: { $exists: false } }] },
+      { $set: { until: blockTime + LISTING_COOLDOWN_SECONDS, updatedAt: new Date() } },
+      { upsert: true }
+    );
+    return true;
+  } catch (err) {
+    if (isDuplicateKey(err)) return false;
+    throw err;
+  }
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const started = Date.now();
+  const elapsed = () => Date.now() - started;
   const dryRun = req.query.dryRun === "true";
 
   if (!HELIUS_KEY) {
@@ -181,13 +264,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(500).json({ error: "HELIUS_KEY is not set" });
   }
 
+  let state: Collection<any> | undefined;
+  let lockOwner: string | null = null;
+  // The response is sent only after the lock is released: Vercel may freeze
+  // the function as soon as a response goes out, so nothing should run after.
+  let result: { status: number; body: unknown } = {
+    status: 500,
+    body: { error: "Internal Server Error" },
+  };
+
   try {
     const client = await getClient();
     const db = client.db();
     const sales = db.collection("sales");
     const listings = db.collection("listings");
     const pending = db.collection("sales_pending");
-    const state = db.collection<{ _id: string; lastSignature?: string }>("monke_state");
+    const cooldowns = db.collection<any>("listing_cooldowns");
+    state = db.collection<any>("monke_state");
+
+    // Dry runs only read, so they don't need (or block) the lock
+    if (!dryRun) {
+      lockOwner = await acquireLock(state);
+      if (!lockOwner) {
+        console.log("Another run is in progress; exiting");
+        return res.status(200).json({ message: "Another run is in progress" });
+      }
+      await ensureIndexes(sales, listings);
+    }
 
     const cursorDoc = await state.findOne({ _id: CURSOR_ID });
     const lookbackHours = Number(req.query.lookbackHours);
@@ -221,11 +324,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let lastDone: string | undefined;
     const posted: string[] = [];
     const preview: any[] = [];
-    // assetId -> blockTime of listings posted (or previewed) in this run
-    const listingsPostedThisRun = new Map<string, number>();
+    // assetId -> blockTime of listings previewed in this dry run
+    const previewedListings = new Map<string, number>();
 
     for (const info of sigs) {
-      if (Date.now() - started > TIME_BUDGET_MS) {
+      // Don't start new work late in the run; the next run picks up from here
+      if (elapsed() > START_NEW_ITEM_BEFORE_MS) {
         console.log("Time budget reached; next run will continue");
         break;
       }
@@ -238,16 +342,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       const store = sale.kind === "sale" ? sales : listings;
       if (await store.findOne({ signature: sale.signature })) {
-        lastDone = info.signature;
+        lastDone = info.signature; // already claimed/posted
         continue;
       }
 
-      // Listing cooldown: skip if this Monke had a listing posted recently
+      // Listing cooldown, quick read-only check first (the atomic claim comes
+      // later, just before posting)
       if (sale.kind === "listing" && LISTING_COOLDOWN_SECONDS > 0) {
         const since = sale.blockTime - LISTING_COOLDOWN_SECONDS;
-        const postedThisRun = listingsPostedThisRun.get(sale.assetId);
+        const previewed = previewedListings.get(sale.assetId);
         const recent =
-          (postedThisRun !== undefined && postedThisRun >= since) ||
+          (previewed !== undefined && previewed >= since) ||
           (await listings.findOne({ nft_id: sale.assetId, blockTime: { $gte: since } }));
         if (recent) {
           console.log(`Listing cooldown: ${sale.assetId} was posted within the cooldown; skipping`);
@@ -267,25 +372,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       const name: string = asset?.content?.metadata?.name ?? "";
       const monkeNumber = name.match(/#\s*(\d+)/)?.[1] ?? "?";
+      const displayName = name || `MONKE #${monkeNumber}`;
       const imageUrl: string | undefined =
         asset?.content?.links?.image ?? asset?.content?.files?.[0]?.uri;
+      const attributes = sale.kind === "listing" ? getAttributes(asset, sale.assetId) : {};
 
       if (dryRun) {
         if (sale.kind === "listing") {
-          const attributes = getAttributes(asset, sale.assetId);
           preview.push({ ...sale, name, monkeNumber, imageUrl, attributes, roles: rolesFor(attributes) });
-          listingsPostedThisRun.set(sale.assetId, sale.blockTime);
+          previewedListings.set(sale.assetId, sale.blockTime);
         } else {
           preview.push({ ...sale, name, monkeNumber, imageUrl });
         }
         continue;
       }
 
-      const image = await downloadFirstImage([
-        asset?.content?.links?.image,
-        asset?.content?.files?.[0]?.uri,
-        asset?.content?.files?.[0]?.cdn_uri,
-      ]);
+      const image = await downloadFirstImage(
+        [asset?.content?.links?.image, asset?.content?.files?.[0]?.uri, asset?.content?.files?.[0]?.cdn_uri],
+        { attempts: 2, delayMs: 1_000, deadline: started + IMAGE_DEADLINE_MS }
+      );
 
       if (!image) {
         const p = await pending.findOneAndUpdate(
@@ -296,52 +401,87 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const attempts = (p as any)?.attempts ?? (p as any)?.value?.attempts ?? 1;
         if (attempts < MAX_IMAGE_ATTEMPTS) {
           console.warn(`Image not ready for Monke #${monkeNumber} (attempt ${attempts}); retrying next run`);
-          break; // keep the cursor here so this sale is retried
+          break; // keep the cursor here so this item is retried
         }
-        console.error(`Giving up on image for Monke #${monkeNumber}; sale not posted`, sale.signature);
+        console.error(`Giving up on image for Monke #${monkeNumber}; not posted`, sale.signature);
         await pending.updateOne({ signature: sale.signature }, { $set: { skipped: true } });
         lastDone = info.signature;
         continue;
       }
 
-      if (sale.kind === "sale") {
-        await sendToDiscord(sale, monkeNumber, image);
-
-        await sales.insertOne({
-          signature: sale.signature,
-          tokenMint: sale.assetId,
-          collection: SALES_COLLECTION_TAG,
-          blockTime: sale.blockTime,
-          buyer: sale.buyer,
-          seller: sale.seller,
-          price: sale.price,
-          image: imageUrl ?? image.sourceUrl,
-          marketplace: sale.marketplace,
-          createdAt: new Date(),
-        });
-      } else {
-        const attributes = getAttributes(asset, sale.assetId);
-        const sent = await sendListingToDiscord(sale, name || `MONKE #${monkeNumber}`, attributes, image);
-
-        if (sent) {
-          // Same shape as the old Magic Eden listings records, plus signature
-          await listings.insertOne({
-            id: sale.signature,
-            signature: sale.signature,
-            nft_id: sale.assetId,
-            blockTime: sale.blockTime, // used by the listing cooldown
-            collection_id: SALES_COLLECTION_TAG,
-            event_timestamp: new Date(sale.blockTime * 1000).toISOString(),
-            seller_address: sale.seller,
-            price: sale.price,
-            marketplace: sale.marketplace,
-            permalink: tensorUrl(sale.assetId),
-            nft_details: { name, mint: sale.assetId, attributes },
-            createdAt: new Date(),
-          });
-          listingsPostedThisRun.set(sale.assetId, sale.blockTime);
+      // Atomic listing cooldown claim
+      if (sale.kind === "listing" && LISTING_COOLDOWN_SECONDS > 0) {
+        if (!(await claimListingCooldown(cooldowns, sale.assetId, sale.blockTime))) {
+          console.log(`Listing cooldown (claim): ${sale.assetId} is in cooldown; skipping`);
+          lastDone = info.signature;
+          continue;
         }
       }
+
+      // Claim the record BEFORE posting. The unique signature index means
+      // only one run can win this insert, so only one run posts.
+      const record =
+        sale.kind === "sale"
+          ? {
+              signature: sale.signature,
+              tokenMint: sale.assetId,
+              collection: SALES_COLLECTION_TAG,
+              blockTime: sale.blockTime,
+              buyer: sale.buyer,
+              seller: sale.seller,
+              price: sale.price,
+              image: imageUrl ?? image.sourceUrl,
+              marketplace: sale.marketplace,
+              status: "claimed",
+              createdAt: new Date(),
+            }
+          : {
+              // Same shape as the old Magic Eden listings records, plus signature
+              id: sale.signature,
+              signature: sale.signature,
+              nft_id: sale.assetId,
+              blockTime: sale.blockTime, // used by the listing cooldown
+              collection_id: SALES_COLLECTION_TAG,
+              event_timestamp: new Date(sale.blockTime * 1000).toISOString(),
+              seller_address: sale.seller,
+              price: sale.price,
+              marketplace: sale.marketplace,
+              permalink: tensorUrl(sale.assetId),
+              nft_details: { name, mint: sale.assetId, attributes },
+              status: "claimed",
+              createdAt: new Date(),
+            };
+
+      try {
+        await store.insertOne(record);
+      } catch (err) {
+        if (isDuplicateKey(err)) {
+          console.log("Already claimed by another run:", sale.signature);
+          lastDone = info.signature;
+          continue;
+        }
+        throw err;
+      }
+
+      // Post. If posting fails, undo the claim (and cooldown) so the next run
+      // retries it, and stop here so the cursor doesn't move past it.
+      try {
+        const sent =
+          sale.kind === "sale"
+            ? await sendToDiscord(sale, monkeNumber, image)
+            : await sendListingToDiscord(sale, displayName, attributes, image);
+        if (!sent) throw new Error("Discord webhook not configured");
+      } catch (err) {
+        console.error(`Posting failed for ${sale.signature}; will retry next run:`, err);
+        await store.deleteOne({ signature: sale.signature, status: "claimed" });
+        if (sale.kind === "listing") await cooldowns.deleteOne({ _id: sale.assetId });
+        break;
+      }
+
+      await store.updateOne(
+        { signature: sale.signature },
+        { $set: { status: "posted", postedAt: new Date() } }
+      );
       await pending.deleteOne({ signature: sale.signature });
 
       posted.push(sale.signature);
@@ -366,11 +506,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       );
     }
 
-    res.status(200).json({ message: "Success", scanned: sigs.length, posted: posted.length });
+    result = { status: 200, body: { message: "Success", scanned: sigs.length, posted: posted.length } };
   } catch (error) {
     console.error("Error processing Saga Monke sales:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    result = { status: 500, body: { error: "Internal Server Error" } };
+  } finally {
+    if (state && lockOwner) await releaseLock(state, lockOwner);
   }
+
+  if (!res.headersSent) res.status(result.status).json(result.body);
 }
 
 const tensorUrl = (assetId: string) => `https://www.tensor.trade/item/${assetId}`;
@@ -447,12 +591,17 @@ async function sendListingToDiscord(
   return true;
 }
 
-async function sendToDiscord(sale: Sale, monkeNumber: string, imageFile: ImageFile) {
+// Returns false if the sales webhook isn't configured
+async function sendToDiscord(
+  sale: Sale,
+  monkeNumber: string,
+  imageFile: ImageFile
+): Promise<boolean> {
   const webhook = process.env.DISCORD_WEBHOOK;
 
   if (!webhook) {
     console.error("DISCORD_WEBHOOK is not defined");
-    return;
+    return false;
   }
 
   const formattedDate = new Date(sale.blockTime * 1000).toLocaleDateString("en-US");
@@ -477,4 +626,5 @@ async function sendToDiscord(sale: Sale, monkeNumber: string, imageFile: ImageFi
 
   await postDiscordWithImage(webhook, embed, imageFile);
   console.log("Discord sale posted:", sale.signature);
+  return true;
 }

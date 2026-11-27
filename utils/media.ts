@@ -29,12 +29,13 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // (not found yet, wrong content type, empty, too large, timed out...).
 export async function downloadImage(
   url: string,
-  baseName = "image"
+  baseName = "image",
+  timeoutMs = 10_000
 ): Promise<ImageFile | null> {
   try {
     const res = await fetch(url, {
       redirect: "follow",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return null;
     const contentType = (res.headers.get("content-type") ?? "")
@@ -54,9 +55,11 @@ export async function downloadImage(
 }
 
 // Try each candidate URL in order, repeating the whole list a few times.
+// `deadline` (epoch ms) stops all trying once reached, so callers on a time
+// budget never get stuck behind slow image hosts.
 export async function downloadFirstImage(
   urls: Array<string | null | undefined>,
-  { attempts = 3, delayMs = 1_500 } = {}
+  { attempts = 3, delayMs = 1_500, deadline = Infinity } = {}
 ): Promise<ImageFile | null> {
   const candidates = Array.from(
     new Set(urls.filter((u): u is string => !!u && u.startsWith("http")))
@@ -65,10 +68,15 @@ export async function downloadFirstImage(
 
   for (let i = 0; i < attempts; i++) {
     for (const url of candidates) {
-      const image = await downloadImage(url);
+      const remaining = deadline - Date.now();
+      if (remaining < 1_000) return null;
+      const image = await downloadImage(url, "image", Math.min(10_000, remaining));
       if (image) return image;
     }
-    if (i < attempts - 1) await delay(delayMs);
+    if (i < attempts - 1) {
+      if (deadline - Date.now() < delayMs + 1_000) return null;
+      await delay(delayMs);
+    }
   }
   console.warn("Could not download any image from:", candidates);
   return null;
