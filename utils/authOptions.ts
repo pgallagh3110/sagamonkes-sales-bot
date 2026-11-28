@@ -14,6 +14,9 @@ export const authOptions: NextAuthOptions = {
       clientId: clean(process.env.DISCORD_CLIENT_ID),
       clientSecret: clean(process.env.DISCORD_CLIENT_SECRET),
       authorization: { params: { scope: "identify" } },
+      // Discord now adds ?iss=https://discord.com to the login redirect;
+      // next-auth v4 rejects that unless the issuer is set here.
+      issuer: "https://discord.com",
     }),
   ],
   secret: clean(process.env.NEXTAUTH_SECRET) || undefined,
