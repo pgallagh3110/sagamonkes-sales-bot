@@ -4,8 +4,12 @@
 
 const API = "https://discord.com/api/v10";
 
-export const GUILD_ID = process.env.DISCORD_GUILD_ID ?? "";
-export const ADMIN_ROLE_ID = process.env.ADMIN_ROLE_ID ?? "";
+// Just the Discord ID number from a setting, so stray quotes, spaces or a
+// note after it (e.g. "1199… (creators)") don't break the match
+const discordId = (raw?: string) => raw?.match(/\d{17,20}/)?.[0] ?? "";
+
+export const GUILD_ID = discordId(process.env.DISCORD_GUILD_ID);
+export const ADMIN_ROLE_ID = discordId(process.env.ADMIN_ROLE_ID);
 
 export interface GuildRole {
   id: string;
