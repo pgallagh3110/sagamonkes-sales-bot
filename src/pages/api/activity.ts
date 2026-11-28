@@ -4,7 +4,7 @@ import type { Collection } from "mongodb";
 import { getClient } from "../../../utils/mongoConnect";
 import { ImageFile, downloadFirstImage, postDiscordWithImage } from "../../../utils/media";
 import metadata from "../../../utils/metadata.json";
-import traitData from "../../../utils/traits";
+import { getSettings, rolesForAttributes } from "../../../utils/botSettings";
 
 // Saga Monke sales, read straight from the chain via Helius.
 //
@@ -45,12 +45,9 @@ const IMAGE_DEADLINE_MS = 45_000; // give up on an image download by this point
 // leave the lock held for more than a minute or so.
 const LOCK_TTL_MS = 70_000;
 
-// Don't post the same Monke's listing again within this many hours of its last
-// posted listing (any seller, any price). Stops quick list/cancel/relist spam.
-const cooldownEnv = process.env.LISTING_COOLDOWN_HOURS?.trim();
-const cooldownHours = cooldownEnv ? Number(cooldownEnv) : NaN;
-const LISTING_COOLDOWN_SECONDS =
-  (Number.isFinite(cooldownHours) && cooldownHours >= 0 ? cooldownHours : 6) * 3600;
+// Listing cooldown, trait pings and pause switches come from the dashboard
+// settings (utils/botSettings.ts), loaded at the start of each run.
+const LAST_RUN_ID = "saga-monke-last-run";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -108,7 +105,7 @@ async function parseTransactions(signatures: string[]): Promise<Map<string, any>
   return out;
 }
 
-interface Sale {
+export interface Sale {
   kind: "sale" | "listing";
   signature: string;
   assetId: string;
@@ -239,12 +236,13 @@ async function ensureIndexes(sales: Collection<any>, listings: Collection<any>) 
 async function claimListingCooldown(
   cooldowns: Collection<any>,
   assetId: string,
-  blockTime: number
+  blockTime: number,
+  cooldownSeconds: number
 ): Promise<boolean> {
   try {
     await cooldowns.updateOne(
       { _id: assetId, $or: [{ until: { $lte: blockTime } }, { until: { $exists: false } }] },
-      { $set: { until: blockTime + LISTING_COOLDOWN_SECONDS, updatedAt: new Date() } },
+      { $set: { until: blockTime + cooldownSeconds, updatedAt: new Date() } },
       { upsert: true }
     );
     return true;
@@ -291,6 +289,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       await ensureIndexes(sales, listings);
     }
+
+    // Dashboard settings: trait pings, listing cooldown, pause switches
+    const settings = await getSettings(db);
+    const cooldownSeconds = Math.max(0, settings.listingCooldownHours) * 3600;
 
     const cursorDoc = await state.findOne({ _id: CURSOR_ID });
     const lookbackHours = Number(req.query.lookbackHours);
@@ -340,6 +342,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         continue;
       }
 
+      // Paused from the dashboard: skip (not held for later), keep reading
+      if (
+        !dryRun &&
+        ((sale.kind === "sale" && settings.salesPaused) ||
+          (sale.kind === "listing" && settings.listingsPaused))
+      ) {
+        console.log(`${sale.kind === "sale" ? "Sales" : "Listings"} paused; skipping`, sale.signature);
+        lastDone = info.signature;
+        continue;
+      }
+
       const store = sale.kind === "sale" ? sales : listings;
       if (await store.findOne({ signature: sale.signature })) {
         lastDone = info.signature; // already claimed/posted
@@ -348,8 +361,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       // Listing cooldown, quick read-only check first (the atomic claim comes
       // later, just before posting)
-      if (sale.kind === "listing" && LISTING_COOLDOWN_SECONDS > 0) {
-        const since = sale.blockTime - LISTING_COOLDOWN_SECONDS;
+      if (sale.kind === "listing" && cooldownSeconds > 0) {
+        const since = sale.blockTime - cooldownSeconds;
         const previewed = previewedListings.get(sale.assetId);
         const recent =
           (previewed !== undefined && previewed >= since) ||
@@ -379,7 +392,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       if (dryRun) {
         if (sale.kind === "listing") {
-          preview.push({ ...sale, name, monkeNumber, imageUrl, attributes, roles: rolesFor(attributes) });
+          preview.push({ ...sale, name, monkeNumber, imageUrl, attributes, roles: rolesForAttributes(attributes, settings.traitRoles) });
           previewedListings.set(sale.assetId, sale.blockTime);
         } else {
           preview.push({ ...sale, name, monkeNumber, imageUrl });
@@ -410,8 +423,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
 
       // Atomic listing cooldown claim
-      if (sale.kind === "listing" && LISTING_COOLDOWN_SECONDS > 0) {
-        if (!(await claimListingCooldown(cooldowns, sale.assetId, sale.blockTime))) {
+      if (sale.kind === "listing" && cooldownSeconds > 0) {
+        if (!(await claimListingCooldown(cooldowns, sale.assetId, sale.blockTime, cooldownSeconds))) {
           console.log(`Listing cooldown (claim): ${sale.assetId} is in cooldown; skipping`);
           lastDone = info.signature;
           continue;
@@ -469,7 +482,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const sent =
           sale.kind === "sale"
             ? await sendToDiscord(sale, monkeNumber, image)
-            : await sendListingToDiscord(sale, displayName, attributes, image);
+            : await sendListingToDiscord(sale, displayName, attributes, rolesForAttributes(attributes, settings.traitRoles), image);
         if (!sent) throw new Error("Discord webhook not configured");
       } catch (err) {
         console.error(`Posting failed for ${sale.signature}; will retry next run:`, err);
@@ -506,10 +519,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       );
     }
 
+    await state.updateOne(
+      { _id: LAST_RUN_ID },
+      { $set: { at: new Date(), scanned: sigs.length, posted: posted.length, ok: true } },
+      { upsert: true }
+    );
+
     result = { status: 200, body: { message: "Success", scanned: sigs.length, posted: posted.length } };
   } catch (error) {
     console.error("Error processing Saga Monke sales:", error);
     result = { status: 500, body: { error: "Internal Server Error" } };
+    if (state && lockOwner) {
+      await state
+        .updateOne(
+          { _id: LAST_RUN_ID },
+          { $set: { at: new Date(), ok: false, error: String(error).slice(0, 300) } },
+          { upsert: true }
+        )
+        .catch(() => {});
+    }
   } finally {
     if (state && lockOwner) await releaseLock(state, lockOwner);
   }
@@ -517,11 +545,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!res.headersSent) res.status(result.status).json(result.body);
 }
 
-const tensorUrl = (assetId: string) => `https://www.tensor.trade/item/${assetId}`;
+export const tensorUrl = (assetId: string) => `https://www.tensor.trade/item/${assetId}`;
 
 // Traits as { trait_type: value }. Helius covers every Monke; metadata.json
 // (used by the old Magic Eden listings) is the fallback.
-function getAttributes(asset: any, assetId: string): Record<string, string> {
+export function getAttributes(asset: any, assetId: string): Record<string, string> {
   const fromAsset = asset?.content?.metadata?.attributes;
   if (Array.isArray(fromAsset) && fromAsset.length) {
     return Object.fromEntries(
@@ -534,23 +562,17 @@ function getAttributes(asset: any, assetId: string): Record<string, string> {
   return (local?.attributes as Record<string, string>) ?? {};
 }
 
-// Discord role mentions for any followed traits (roles set in utils/traits.ts)
-function rolesFor(attributes: Record<string, string>): string[] {
-  return Object.entries(attributes)
-    .map(([traitType, value]) => {
-      const trait = traitData.items.find((t) => t.trait_type === traitType);
-      const role = trait?.values.find((v) => v.value === value)?.role;
-      return role ? `<@&${role}>` : null;
-    })
-    .filter((r): r is string => r !== null);
-}
-
-// Returns false if the listings webhook isn't configured
-async function sendListingToDiscord(
+// Posts a listing to the listings channel. `roles` are role mentions
+// (<@&id>) for the listing's followed traits. With `test`, the post is
+// marked as a test and pings are suppressed (mentions shown, nobody notified).
+// Returns false if the listings webhook isn't configured.
+export async function sendListingToDiscord(
   listing: Sale,
   name: string,
   attributes: Record<string, string>,
-  imageFile: ImageFile
+  roles: string[],
+  imageFile: ImageFile,
+  { test = false } = {}
 ): Promise<boolean> {
   const webhook = process.env.DISCORD_WEBHOOK_2;
 
@@ -564,14 +586,21 @@ async function sendListingToDiscord(
     Object.entries(attributes)
       .map(([traitType, value]) => `**${traitType}**: ${value}`)
       .join("\n") || "—";
-  const roles = rolesFor(attributes);
+
+  let content: string | null = roles.length
+    ? `${roles.join(" ")}, your followed trait has been listed on ${listing.marketplace}`
+    : null;
+  if (test) {
+    content = `🧪 **Test post from the dashboard** (nobody was pinged). ${
+      roles.length ? `A real listing would ping: ${roles.join(" ")}` : "This Monke's traits ping no roles."
+    }`;
+  }
 
   const embed = {
-    content: roles.length
-      ? `${roles.join(" ")}, your followed trait has been listed on ${listing.marketplace}`
-      : null,
+    content,
+    ...(test ? { allowed_mentions: { parse: [] } } : {}),
     embeds: [{
-      title: `${name} has been listed!`,
+      title: `${test ? "[TEST] " : ""}${name} has been listed!`,
       url: tensorUrl(listing.assetId),
       color: 8388736,
       fields: [
@@ -587,7 +616,7 @@ async function sendListingToDiscord(
   };
 
   await postDiscordWithImage(webhook, embed, imageFile);
-  console.log("Discord listing posted:", listing.signature);
+  console.log(`Discord ${test ? "TEST " : ""}listing posted:`, listing.signature);
   return true;
 }
 
