@@ -23,7 +23,7 @@ import { getSettings, rolesForAttributes } from "../../../utils/botSettings";
 export const maxDuration = 60; // seconds
 export const dynamic = "force-dynamic";
 
-const SAGA_MONKE_TREE = "2uH9TkmYkAKGrK7EPnd4Y7JVYswpQ2aED9deMn8QoYVy";
+export const SAGA_MONKE_TREE = "2uH9TkmYkAKGrK7EPnd4Y7JVYswpQ2aED9deMn8QoYVy";
 const SAGA_MONKE_COLLECTION = "GokAiStXz2Kqbxwz2oqzfEXuUhE7aXySmBGEP7uejKXF";
 
 // Stored on each sale so /api/topsales (which filters on COLLECTION) keeps working
@@ -51,7 +51,7 @@ const LAST_RUN_ID = "saga-monke-last-run";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function rpc(method: string, params: unknown[] | Record<string, unknown>) {
+export async function rpc(method: string, params: unknown[] | Record<string, unknown>) {
   const res = await fetch(RPC_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -91,7 +91,7 @@ async function getNewSignatures(until?: string, sinceTime?: number): Promise<Sig
 }
 
 // Helius-parsed transactions, keyed by signature
-async function parseTransactions(signatures: string[]): Promise<Map<string, any>> {
+export async function parseTransactions(signatures: string[]): Promise<Map<string, any>> {
   const out = new Map<string, any>();
   for (let i = 0; i < signatures.length; i += 100) {
     const res = await fetch(PARSE_URL, {
@@ -130,7 +130,7 @@ function marketplaceName(source: string | undefined): string {
 
 // Turn a parsed transaction into a sale or a new listing, or null if it's
 // neither (transfers, cancelled listings, etc. are ignored)
-function toEvent(tx: any): Sale | null {
+export function toEvent(tx: any): Sale | null {
   const nft = tx?.events?.nft;
   if (!nft || !nft.amount || nft.amount <= 0) return null;
 
