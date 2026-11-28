@@ -90,7 +90,7 @@ function SignIn({ error }: { error?: string }) {
       <p className="mb-5 text-sm text-neutral-400">Only members with the admin role in the Saga Monkes Discord can use this page.</p>
       {error && (
         <p className="mb-4 rounded bg-red-950 px-3 py-2 text-sm text-red-300">
-          {error === "AccessDenied" ? "Your Discord account doesn't have the admin role." : "Sign-in failed, please try again."}
+          {error === "AccessDenied" ? "Your Discord account doesn't have the admin role." : `Sign-in failed, please try again. (code: ${error})`}
         </p>
       )}
       <button onClick={() => signIn("discord", { callbackUrl: "/admin" })} className="w-full rounded bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500">
