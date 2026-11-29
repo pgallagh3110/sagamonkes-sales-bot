@@ -41,3 +41,5 @@ ngrok.exe
 webhook2nd.ts
 webhook3.ts
 OLDlistings.txt
+# Playwright screenshots
+.playwright-mcp/

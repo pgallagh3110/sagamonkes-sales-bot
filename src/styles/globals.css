@@ -25,3 +25,116 @@ body {
     )
     rgb(var(--background-start-rgb));
 }
+
+/* ---- Saga Monkes app theme (as on merits.sagamonkes.com) -------------------
+   Used by the control panel (/admin): wrap a page in .monke */
+@font-face {
+  font-family: 'Dogica Pixel';
+  src: url('/fonts/dogicapixel.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+.monke {
+  font-family: 'Dogica Pixel', monospace;
+  background-color: #121212;
+  color: #ffffff;
+}
+
+.monke input,
+.monke select,
+.monke textarea,
+.monke button {
+  border-radius: 0 !important;
+  font-family: 'Dogica Pixel', monospace;
+}
+
+.monke input[type='text'],
+.monke input[type='number'],
+.monke input[type='search'],
+.monke select {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #121212;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-size: 10px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+.monke input:focus,
+.monke select:focus {
+  border-color: #00ffb2;
+}
+
+.monke input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #ffffff;
+  background: transparent;
+  cursor: pointer;
+}
+
+.monke input[type='checkbox']:checked {
+  background: #00ffb2;
+  border-color: #00ffb2;
+}
+
+.monke-button {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 2px solid #ffffff;
+  background: transparent;
+  color: #ffffff;
+  font-family: 'Dogica Pixel', monospace;
+  font-weight: bold;
+  font-size: 10px;
+  line-height: 1;
+  text-transform: lowercase;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  text-align: center;
+  -webkit-font-smoothing: none;
+}
+
+.monke-button:hover:not(:disabled) {
+  background-color: #ffffff;
+  color: #000000;
+}
+
+.monke-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.monke-button-selected,
+.monke-button-selected:hover:not(:disabled) {
+  background: #ffffff;
+  color: #000000;
+}
+
+.monke-button-active,
+.monke-button-active:hover:not(:disabled) {
+  border-color: #00ffb2;
+  background: #00ffb2;
+  color: #000000;
+}
+
+.monke-button-danger {
+  border-color: #f87171;
+  color: #f87171;
+}
+
+.monke-button-danger:hover:not(:disabled) {
+  background: #f87171;
+  color: #000000;
+}
+
+.monke pre,
+.monke code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

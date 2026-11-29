@@ -7,6 +7,9 @@ module.exports = {
   ],
   theme: {
     extend: {
+      fontFamily: { "dogica-pixel": ["Dogica Pixel", "monospace"] },
+      fontSize: { xxs: "0.625rem", xms: "0.55rem" },
+      colors: { monke: { bg: "#121212", card: "#181818", inner: "#2f2f2f", green: "#00FFB2" } },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
         'gradient-conic':
