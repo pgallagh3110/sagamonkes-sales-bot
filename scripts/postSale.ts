@@ -27,8 +27,10 @@ async function main() {
       console.log(`${signature}: not a Saga Monke sale; skipped`);
       continue;
     }
-    if (await sales.findOne({ signature })) {
-      console.log(`${signature}: already saved; not posting again`);
+    // A "backfilled" record was saved but never posted, so it can still be posted
+    const saved = await sales.findOne({ signature });
+    if (saved && saved.status !== "backfilled") {
+      console.log(`${signature}: already posted (status ${saved.status}); not posting again`);
       continue;
     }
 
@@ -48,8 +50,15 @@ async function main() {
     );
     if (!image) throw new Error(`Could not download the image for Monke #${monkeNumber}`);
 
-    // Claim first (unique signature index), like the bot, so it can't double-post
-    await sales.insertOne({
+    // Claim first, like the bot, so it can't double-post: a backfilled record
+    // is claimed by switching its status, a new one by the unique insert
+    if (saved) {
+      const claimed = await sales.updateOne(
+        { signature, status: "backfilled" },
+        { $set: { status: "claimed", image: imageUrl ?? image.sourceUrl } }
+      );
+      if (!claimed.modifiedCount) throw new Error(`${signature} was claimed by someone else meanwhile`);
+    } else await sales.insertOne({
       signature: sale.signature,
       tokenMint: sale.assetId,
       collection: process.env.COLLECTION ?? "sagamonkes",
@@ -65,7 +74,9 @@ async function main() {
     try {
       if (!(await sendToDiscord(sale, monkeNumber, image))) throw new Error("DISCORD_WEBHOOK is not set");
     } catch (err) {
-      await sales.deleteOne({ signature: sale.signature, status: "claimed" });
+      // Undo the claim so it can be tried again
+      if (saved) await sales.updateOne({ signature, status: "claimed" }, { $set: { status: "backfilled" } });
+      else await sales.deleteOne({ signature: sale.signature, status: "claimed" });
       throw err;
     }
     await sales.updateOne({ signature: sale.signature }, { $set: { status: "posted", postedAt: new Date() } });
