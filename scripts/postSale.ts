@@ -65,9 +65,12 @@ async function main() {
       console.log(`${signature}: not a Saga Monke sale; skipped`);
       continue;
     }
-    // A "backfilled" record was saved but never posted, so it can still be posted
+    // A "backfilled" record was saved but never posted, so it can still be
+    // posted. So can a "claimed" one left behind by a run that was stopped
+    // mid-post (the control panel's checks say whether it reached Discord).
     const saved = await sales.findOne({ signature });
-    if (saved && saved.status !== "backfilled") {
+    const stuckClaim = saved?.status === "claimed" && Date.now() - new Date(saved.createdAt).getTime() > 10 * 60_000;
+    if (saved && saved.status !== "backfilled" && !stuckClaim) {
       console.log(`${signature}: already posted (status ${saved.status}); not posting again`);
       continue;
     }
@@ -90,7 +93,9 @@ async function main() {
 
     // Claim first, like the bot, so it can't double-post: a backfilled record
     // is claimed by switching its status, a new one by the unique insert
-    if (saved) {
+    if (stuckClaim) {
+      console.log("  taking over a claim a stopped run left behind");
+    } else if (saved) {
       const claimed = await sales.updateOne(
         { signature, status: "backfilled" },
         { $set: { status: "claimed", image: imageUrl ?? image.sourceUrl } }
@@ -113,7 +118,8 @@ async function main() {
       if (!(await sendToDiscord(sale, monkeNumber, image))) throw new Error("DISCORD_WEBHOOK is not set");
     } catch (err) {
       // Undo the claim so it can be tried again
-      if (saved) await sales.updateOne({ signature, status: "claimed" }, { $set: { status: "backfilled" } });
+      if (stuckClaim) { /* leave the old claim as it was */ }
+      else if (saved) await sales.updateOne({ signature, status: "claimed" }, { $set: { status: "backfilled" } });
       else await sales.deleteOne({ signature: sale.signature, status: "claimed" });
       throw err;
     }

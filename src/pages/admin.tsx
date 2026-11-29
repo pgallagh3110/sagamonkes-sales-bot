@@ -41,11 +41,12 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "health" | "pings" | "settings" | "keys" | "docs";
+type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs";
 
 const SECTIONS: { title: string; tabs: { id: Tab; label: string }[] }[] = [
+  { title: "status", tabs: [{ id: "overview", label: "overview" }] },
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
-  { title: "monkemerits api", tabs: [{ id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
+  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
 ];
 const TABS = SECTIONS.flatMap((s) => s.tabs.map((t) => t.id));
 
@@ -100,10 +101,10 @@ export default function Admin() {
         <title>monke control</title>
       </Head>
       <div className="monke flex min-h-screen flex-col">
-        <header className="sticky top-0 z-40 border-b border-gray-700 bg-monke-bg">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-2">
+        <header className="sticky top-0 z-40 h-16 border-b border-gray-700 bg-monke-bg">
+          <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4">
             <div className="flex items-center gap-3">
-              <Image src="/monke-logo.png" alt="" width={48} height={48} className="h-12 w-12" />
+              <Image src="/monke-logo.png" alt="" width={44} height={44} className="h-11 w-11" priority />
               <h1 className="text-base font-bold lowercase sm:text-xl">monke control</h1>
             </div>
             {session && (
@@ -117,8 +118,8 @@ export default function Admin() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-grow px-4 py-6">
-          {status === "loading" && <p className="text-xs">loading…</p>}
+        <main className="mx-auto w-full max-w-6xl flex-grow px-4 pb-32">
+          {status === "loading" && <p className="pt-6 text-xs">loading…</p>}
           {status === "unauthenticated" && <SignIn error={typeof authError === "string" ? authError : undefined} />}
           {status === "authenticated" && <Dashboard />}
         </main>
@@ -129,40 +130,46 @@ export default function Admin() {
   );
 }
 
-// The same footer as merits.sagamonkes.com
+// The MonkeMerits footer, as a slim bar that stays on screen
+const FOOTER_SOCIALS = [
+  { href: "https://twitter.com/sagamonkes", title: "Follow on X" },
+  { href: "https://discord.gg/sagamonkes", title: "Join Discord" },
+  { href: "mailto:gm@sagamonkes.com", title: "Email" },
+];
+
 function Footer() {
-  const link = "text-white transition-colors duration-200 hover:text-gray-300";
-  return (
-    <footer className="mt-3 flex w-full flex-col items-center gap-3 bg-monke-bg p-3 text-center text-xs">
-      <div className="w-full border-t border-gray-700" />
-      <div className="flex items-center gap-4">
-        <a href="https://twitter.com/sagamonkes" target="_blank" rel="noopener noreferrer" className={link} title="Follow on X">
-          <svg height="20" width="20" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  const link = "text-white transition-colors duration-200 hover:text-monke-green";
+  const icons = [
+    <svg key="icon-0" height="16" width="16" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
             <path d="M389.2 48h70.6L305.6 224.2 487 464H345L233.7 318.6 106.5 464H35.8L200.7 275.5 26.8 48H172.4L272.9 180.9 389.2 48zM364.4 421.8h39.1L151.1 88h-42L364.4 421.8z" />
-          </svg>
-          <span className="sr-only">Follow on X</span>
-        </a>
-        <a href="https://discord.gg/sagamonkes" target="_blank" rel="noopener noreferrer" className={link} title="Join Discord">
-          <svg height="20" width="20" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          </svg>,
+    <svg key="icon-1" height="16" width="16" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
             <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.074.074 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
-          </svg>
-          <span className="sr-only">Join Discord</span>
-        </a>
-        <a href="mailto:gm@sagamonkes.com" className={link} title="Email">
-          <svg height="20" width="20" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          </svg>,
+    <svg key="icon-2" height="16" width="16" fill="currentColor" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
             <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z" />
-          </svg>
-          <span className="sr-only">Email</span>
-        </a>
+          </svg>,
+  ];
+  return (
+    <footer className="fixed inset-x-0 bottom-0 z-40 h-12 border-t border-gray-700 bg-monke-bg/95 backdrop-blur">
+      <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 text-xxs">
+        <div className="flex items-center gap-4">
+          {FOOTER_SOCIALS.map((s, i) => (
+            <a key={s.href} href={s.href} target={s.href.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" className={link} title={s.title}>
+              {icons[i]}
+              <span className="sr-only">{s.title}</span>
+            </a>
+          ))}
+        </div>
+        <div className="hidden items-center gap-2 sm:flex">
+          <a href="https://ocac.xyz/" target="_blank" rel="noopener noreferrer" className={link}>ocac</a>
+          <span className="text-gray-600">|</span>
+          <a href="https://sagamonkes.com/privacy-policy/" target="_blank" rel="noopener noreferrer" className={link}>privacy policy</a>
+          <span className="text-gray-600">|</span>
+          <a href="https://sagamonkes.com/disclaimer/" target="_blank" rel="noopener noreferrer" className={link}>disclaimer</a>
+        </div>
+        <p className="text-gray-400">© monke control</p>
       </div>
-      <div className="flex items-center gap-2 text-white">
-        <a href="https://ocac.xyz/" target="_blank" rel="noopener noreferrer" className={link}>ocac</a>
-        <span>|</span>
-        <a href="https://sagamonkes.com/privacy-policy/" target="_blank" rel="noopener noreferrer" className={link}>privacy policy</a>
-        <span>|</span>
-        <a href="https://sagamonkes.com/disclaimer/" target="_blank" rel="noopener noreferrer" className={link}>disclaimer</a>
-      </div>
-      <p className="text-xxs">© monke control | saga monkes</p>
     </footer>
   );
 }
@@ -187,7 +194,14 @@ function SignIn({ error }: { error?: string }) {
 function Dashboard() {
   const router = useRouter();
   const queryTab = typeof router.query.tab === "string" && TABS.includes(router.query.tab as Tab) ? (router.query.tab as Tab) : null;
-  const [tab, setTabState] = useState<Tab>(queryTab ?? "health");
+  const [tab, setTabState] = useState<Tab>(queryTab ?? "overview");
+  const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const loadOverview = useCallback(() => {
+    api<OverviewData>("/api/admin/checks").then(setOverview).catch((e) => setOverviewError(e.message));
+  }, []);
+  useEffect(loadOverview, [loadOverview]);
+  const problems = overview?.result?.checks.filter((c) => c.level === "bad").length ?? 0;
   useEffect(() => {
     if (queryTab) setTabState(queryTab);
   }, [queryTab]);
@@ -248,33 +262,40 @@ function Dashboard() {
 
   return (
     <div className="pb-24">
-      <nav className="mb-6 flex flex-col gap-4 sm:flex-row sm:gap-10">
-        {SECTIONS.map((s) => (
-          <div key={s.title}>
-            <div className="mb-2 text-xxs lowercase text-gray-400">{s.title}</div>
-            <div className="flex flex-wrap gap-2">
-              {s.tabs.map((t) => (
-                <button key={t.id} onClick={() => setTab(t.id)} className={`monke-button ${tab === t.id ? "monke-button-selected" : ""}`}>
-                  {t.label}
-                </button>
-              ))}
+      <nav className="sticky top-16 z-30 -mx-4 mb-6 border-b border-gray-800 bg-monke-bg/95 px-4 py-3 backdrop-blur">
+        <div className="flex gap-6 overflow-x-auto sm:gap-8">
+          {SECTIONS.map((s) => (
+            <div key={s.title} className="shrink-0">
+              <div className="mb-1.5 text-xms lowercase tracking-wider text-gray-500">{s.title}</div>
+              <div className="flex gap-1.5">
+                {s.tabs.map((t) => (
+                  <button key={t.id} onClick={() => setTab(t.id)} className={`monke-button relative ${tab === t.id ? "monke-button-selected" : ""}`}>
+                    {t.label}
+                    {t.id === "overview" && problems > 0 && (
+                      <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center bg-red-400 px-1 text-xms text-black">{problems}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </nav>
 
       {botTab && error && <div className="mb-4"><Note tone="bad">{error}</Note></div>}
       {botTab && notice && <div className="mb-4"><Note tone="ok">{notice}</Note></div>}
 
+      {tab === "overview" && <OverviewPanel data={overview} error={overviewError} setData={setOverview} reload={loadOverview} goTo={setTab} />}
       {tab === "health" && <HealthPanel settings={saved} />}
       {botTab && tab !== "health" && !settings && !error && <p className="text-xs">loading settings…</p>}
       {tab === "pings" && settings && <TraitPings settings={settings} setSettings={setSettings} catalog={catalog} roles={roles} />}
       {tab === "settings" && settings && <SettingsPanel settings={settings} setSettings={setSettings} />}
+      {tab === "updates" && <MeritsUpdatesPanel />}
       {tab === "keys" && <ApiKeysPanel />}
       {tab === "docs" && <ApiDocsPanel />}
 
       {dirty && (
-        <div className="fixed inset-x-0 bottom-0 z-50 border-t-2 border-white bg-monke-bg">
+        <div className="fixed inset-x-0 bottom-12 z-50 border-t-2 border-white bg-monke-bg">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
             <span className="text-xxs text-amber-300">you have unsaved changes</span>
             <div className="flex gap-2">
@@ -820,6 +841,333 @@ function DocTable({ head, rows }: { head: string[]; rows: string[][] }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// ---- Overview: health checks and alerts ------------------------------------
+type Level = "ok" | "warn" | "bad";
+interface Check {
+  id: string;
+  area: string;
+  title: string;
+  level: Level;
+  summary: string;
+  detail?: string;
+  items?: { label: string; url?: string }[];
+}
+interface OverviewData {
+  result: { checkedAt: string; checks: Check[] } | null;
+  alerts: { enabled: boolean; channelId: string | null; updatedAt?: string; updatedBy?: string };
+  channels: { id: string; name: string; category: string | null }[];
+  scheduled: boolean;
+}
+
+const LEVEL_STYLE: Record<Level, { square: string; text: string; label: string }> = {
+  ok: { square: "bg-monke-green", text: "text-monke-green", label: "ok" },
+  warn: { square: "bg-amber-300", text: "text-amber-300", label: "check" },
+  bad: { square: "bg-red-400", text: "text-red-400", label: "problem" },
+};
+
+function OverviewPanel({
+  data,
+  error,
+  setData,
+  reload,
+  goTo,
+}: {
+  data: OverviewData | null;
+  error: string | null;
+  setData: (d: OverviewData) => void;
+  reload: () => void;
+  goTo: (t: Tab) => void;
+}) {
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+
+  const runNow = async () => {
+    if (!data) return;
+    setRunning(true);
+    setRunError(null);
+    try {
+      const r = await api<{ result: OverviewData["result"] }>("/api/admin/checks", { method: "POST", body: JSON.stringify({ action: "run" }) });
+      setData({ ...data, result: r.result });
+    } catch (e: any) {
+      setRunError(e.message);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  if (error) return <Note tone="bad">{error}</Note>;
+  if (!data) return <p className="text-xs">loading…</p>;
+
+  const checks = data.result?.checks ?? [];
+  const bad = checks.filter((c) => c.level === "bad");
+  const warn = checks.filter((c) => c.level === "warn");
+  const stale = data.result && Date.now() - new Date(data.result.checkedAt).getTime() > 30 * 60_000;
+  const areas = [...new Set(checks.map((c) => c.area))];
+  const headline = !data.result
+    ? { level: "warn" as Level, text: "not checked yet" }
+    : bad.length
+      ? { level: "bad" as Level, text: `${bad.length} problem${bad.length === 1 ? "" : "s"}` }
+      : warn.length
+        ? { level: "warn" as Level, text: `all running · ${warn.length} to look at` }
+        : { level: "ok" as Level, text: "all systems ok" };
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-2 border-white p-5">
+        <div className="flex items-center gap-4">
+          <span className={`h-5 w-5 ${LEVEL_STYLE[headline.level].square}`} />
+          <div>
+            <div className={`text-base font-bold lowercase sm:text-lg ${LEVEL_STYLE[headline.level].text}`}>{headline.text}</div>
+            <div className="mt-1 text-xxs text-gray-400">
+              {data.result ? `checked ${ago(data.result.checkedAt)}` : "press check now"}
+              {stale && data.scheduled && <span className="text-amber-300"> · automatic checks seem to have stopped (is MechaMonke running?)</span>}
+            </div>
+          </div>
+        </div>
+        <button onClick={runNow} disabled={running} className="monke-button">
+          {running ? "checking…" : "check now"}
+        </button>
+      </div>
+
+      {runError && <Note tone="bad">{runError}</Note>}
+      {!data.scheduled && (
+        <Note tone="warn">
+          Automatic checks aren&apos;t set up yet, so nothing is checked unless you press <b>check now</b>. Add <b>WATCHDOG_SECRET</b> to the sales bot on Vercel, and
+          the same value plus <b>WATCHDOG_URL</b> to MechaMonke on PebbleHost.
+        </Note>
+      )}
+
+      {areas.map((area) => (
+        <section key={area}>
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-xs font-bold lowercase">{area}</h3>
+            <button onClick={() => goTo(area === "monkemerits" ? "updates" : "health")} className="text-xxs text-gray-400 hover:text-monke-green">
+              open {area === "monkemerits" ? "updates" : "health"} →
+            </button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {checks
+              .filter((c) => c.area === area)
+              .map((c) => (
+                <CheckCard key={c.id} c={c} />
+              ))}
+          </div>
+        </section>
+      ))}
+
+      <AlertSettingsCard data={data} reload={reload} />
+    </div>
+  );
+}
+
+function CheckCard({ c }: { c: Check }) {
+  const st = LEVEL_STYLE[c.level];
+  return (
+    <div className={`border-2 p-4 ${c.level === "bad" ? "border-red-400" : c.level === "warn" ? "border-amber-300/70" : "border-gray-700"}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className={`h-2.5 w-2.5 shrink-0 ${st.square}`} />
+          <span className="text-xxs font-bold lowercase">{c.title}</span>
+        </div>
+        <span className={`text-xms lowercase ${st.text}`}>{st.label}</span>
+      </div>
+      <p className="mt-2.5 text-xxs leading-relaxed text-gray-200">{c.summary}</p>
+      {c.level !== "ok" && c.detail && <p className="mt-2 text-xxs leading-relaxed text-gray-400">{c.detail}</p>}
+      {c.level !== "ok" && !!c.items?.length && (
+        <ul className="mt-2 space-y-1 text-xxs">
+          {c.items.slice(0, 8).map((i) => (
+            <li key={i.label}>
+              {i.url ? (
+                <a href={i.url} target="_blank" rel="noreferrer" className="text-gray-300 underline decoration-gray-600 underline-offset-2 hover:text-monke-green">
+                  {i.label}
+                </a>
+              ) : (
+                i.label
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function AlertSettingsCard({ data, reload }: { data: OverviewData; reload: () => void }) {
+  const [enabled, setEnabled] = useState(data.alerts.enabled);
+  const [channelId, setChannelId] = useState(data.alerts.channelId ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const dirty = enabled !== data.alerts.enabled || channelId !== (data.alerts.channelId ?? "");
+
+  const call = async (body: object, method: string, okText: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("/api/admin/checks", { method, body: JSON.stringify(body) });
+      setMsg({ tone: "ok", text: okText });
+      if (method === "PUT") reload();
+    } catch (e: any) {
+      setMsg({ tone: "bad", text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const byCategory = data.channels.reduce<Record<string, OverviewData["channels"]>>((acc, c) => {
+    (acc[c.category ?? "no category"] ??= []).push(c);
+    return acc;
+  }, {});
+
+  return (
+    <Panel title="discord alerts">
+      <p className="mb-4 text-xxs leading-relaxed text-gray-300">
+        When a check turns into a problem, MechaMonke posts it to this channel, posts again when it&apos;s fixed, and reminds every 12 hours while it isn&apos;t. Amber
+        &quot;check&quot; items aren&apos;t posted. Pick a private channel only admins can see.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="block">
+          <span className="mb-1 block text-xxs text-gray-400">channel</span>
+          <select value={channelId} onChange={(e) => setChannelId(e.target.value)} className="w-72">
+            <option value="">pick a channel…</option>
+            {Object.entries(byCategory).map(([cat, chans]) => (
+              <optgroup key={cat} label={cat}>
+                {chans.map((c) => (
+                  <option key={c.id} value={c.id}>#{c.name}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <button onClick={() => call({ action: "test", channelId }, "POST", "Test alert sent: check the channel.")} disabled={busy || !channelId} className="monke-button">
+          send test
+        </button>
+      </div>
+      <div className="mt-4 max-w-xs">
+        <Toggle label="post alerts" checked={enabled} onChange={setEnabled} />
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button onClick={() => call({ enabled, channelId: channelId || null }, "PUT", "Saved.")} disabled={busy || !dirty} className="monke-button monke-button-active">
+          save
+        </button>
+        {data.alerts.updatedAt && <span className="text-xxs text-gray-500">last saved {ago(data.alerts.updatedAt)}{data.alerts.updatedBy ? ` by ${data.alerts.updatedBy}` : ""}</span>}
+      </div>
+      {msg && <div className="mt-3"><Note tone={msg.tone}>{msg.text}</Note></div>}
+    </Panel>
+  );
+}
+
+// ---- MonkeMerits updates ---------------------------------------------------
+interface MeritsStatus {
+  running: { job: string; startedAt: string } | null;
+  last: { job: string; startedAt: string; finishedAt: string; ok: boolean; failed: string[]; error: string | null } | null;
+  scoresUpdatedAt: string | null;
+  totals: { records: number; holders: number; discordLinked: number; discordVerified: number; topScore: number; topUser: string | null };
+  canRun: boolean;
+}
+
+const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation" };
+const minutes = (a: string, b: string) => `${Math.max(1, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60_000))} min`;
+
+function MeritsUpdatesPanel() {
+  const [status, setStatus] = useState<MeritsStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+
+  const load = useCallback(() => {
+    api<MeritsStatus>("/api/admin/merits").then(setStatus).catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+  // Follow a running update
+  useEffect(() => {
+    if (!status?.running) return;
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, [status?.running, load]);
+
+  const run = async (job: "all" | "leaderboard") => {
+    const what = job === "all" ? "a full update (about 30 minutes: every collection, then scores)" : "a score recalculation (a few minutes, from the data already collected)";
+    if (!window.confirm(`Start ${what}?`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("/api/admin/merits", { method: "POST", body: JSON.stringify({ job }) });
+      setMsg({ tone: "ok", text: `${JOB_NAMES[job]} started.` });
+      setTimeout(load, 2000);
+    } catch (e: any) {
+      setMsg({ tone: "bad", text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) return <Note tone="bad">{error}</Note>;
+  if (!status) return <p className="text-xs">loading…</p>;
+
+  const { running, last, totals } = status;
+  const lastTone: "ok" | "warn" | "bad" = !last ? "warn" : last.ok ? "ok" : "bad";
+  const fresh = !!status.scoresUpdatedAt && Date.now() - new Date(status.scoresUpdatedAt).getTime() < 26 * 3600_000;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="scores updated" value={ago(status.scoresUpdatedAt)} tone={fresh ? "ok" : "bad"} detail="the cron runs once a day" />
+        <Stat
+          label="now"
+          value={running ? "updating" : "idle"}
+          tone={running ? "warn" : undefined}
+          detail={running ? `${JOB_NAMES[running.job] ?? running.job}, started ${ago(running.startedAt)}` : undefined}
+        />
+        <Stat
+          label="last run"
+          value={last ? (last.ok ? "worked" : "failed") : "none"}
+          tone={lastTone}
+          detail={last ? `${JOB_NAMES[last.job] ?? last.job}, ${ago(last.finishedAt)}, took ${minutes(last.startedAt, last.finishedAt)}` : undefined}
+        />
+      </div>
+
+      {last && !last.ok && (
+        <Note tone="bad">
+          The last {JOB_NAMES[last.job] ?? last.job} failed{last.failed.length ? `: ${last.failed.join(", ")} didn't update` : ""}
+          {last.error ? ` (${last.error})` : ""}. The merits-back logs in Coolify have the details.
+        </Note>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Stat label="holders" value={totals.holders.toLocaleString()} detail={`${totals.records.toLocaleString()} records in all`} />
+        <Stat label="top score" value={totals.topScore.toLocaleString()} detail={totals.topUser ?? undefined} />
+        <Stat label="discord linked" value={totals.discordLinked.toLocaleString()} detail="can use /merits" />
+        <Stat label="links verified" value={totals.discordVerified.toLocaleString()} detail="linked since the login fix" />
+      </div>
+
+      <Panel title="run an update">
+        <p className="mb-4 text-xxs leading-relaxed text-gray-300">
+          The daily cron on Coolify does this on its own. Run one by hand after fixing a failed update, or to see a change straight away.
+        </p>
+        {!status.canRun && (
+          <div className="mb-4">
+            <Note tone="warn">
+              To run updates from here, add <b>MERITS_BACK_URL</b> (merits-back&apos;s address) and <b>MERITS_UPDATE_SECRET</b> (its UPDATE_SECRET) to the sales bot on Vercel.
+            </Note>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-3">
+          <button onClick={() => run("all")} disabled={busy || !!running || !status.canRun} className="monke-button monke-button-active">
+            full update
+          </button>
+          <button onClick={() => run("leaderboard")} disabled={busy || !!running || !status.canRun} className="monke-button">
+            recalculate scores
+          </button>
+          <button onClick={load} className="monke-button">
+            refresh
+          </button>
+        </div>
+        {msg && <div className="mt-3"><Note tone={msg.tone}>{msg.text}</Note></div>}
+      </Panel>
     </div>
   );
 }

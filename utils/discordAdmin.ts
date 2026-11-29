@@ -1,6 +1,7 @@
-// Read-only Discord lookups for the admin dashboard, made as the MechaMonke
-// bot (DISCORD_TOKEN). The bot only needs to be in the server: listing roles
-// and reading a member's roles need no special permissions or intents.
+// Discord calls for the control panel, made as the MechaMonke
+// bot (DISCORD_TOKEN): roles, channels, the admin check and alert posts.
+// Reading roles, channels and members needs no special permissions or
+// intents; posting needs the bot to see and write in the channel.
 
 const API = "https://discord.com/api/v10";
 
@@ -56,4 +57,53 @@ export async function isAdminMember(userId: string): Promise<boolean> {
   const ok = Array.isArray(member?.roles) && member.roles.includes(ADMIN_ROLE_ID);
   adminCache.set(userId, { at: Date.now(), ok });
   return ok;
+}
+
+export interface TextChannel {
+  id: string;
+  name: string;
+  category: string | null;
+}
+
+// Text channels the alerts can go to, grouped under their category
+export async function getTextChannels(): Promise<TextChannel[]> {
+  const raw: any[] = (await discordGet(`/guilds/${GUILD_ID}/channels`)) ?? [];
+  const categories = new Map(raw.filter((c) => c.type === 4).map((c) => [c.id, c]));
+  return raw
+    .filter((c) => c.type === 0 || c.type === 5) // text and announcement channels
+    .sort((a, b) => {
+      const ca = categories.get(a.parent_id)?.position ?? -1;
+      const cb = categories.get(b.parent_id)?.position ?? -1;
+      return ca - cb || a.position - b.position;
+    })
+    .map((c) => ({ id: c.id, name: c.name, category: categories.get(c.parent_id)?.name ?? null }));
+}
+
+// Posts a message as the bot. Throws with Discord's reason (e.g. the bot
+// can't see or write in the channel).
+export async function postToChannel(channelId: string, body: Record<string, unknown>) {
+  const token = process.env.DISCORD_TOKEN;
+  if (!token) throw new Error("DISCORD_TOKEN is not set");
+  const res = await fetch(`${API}/channels/${channelId}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...body }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!res.ok) {
+    const reason = (await res.json().catch(() => null))?.message ?? res.statusText;
+    throw new Error(res.status === 403 || res.status === 404 ? `The bot can't post in that channel (${reason})` : `Discord: ${res.status} ${reason}`);
+  }
+}
+
+// The channel a webhook posts into (webhook URLs can be read without auth)
+export async function webhookChannelId(webhookUrl?: string): Promise<string | null> {
+  if (!webhookUrl) return null;
+  const res = await fetch(webhookUrl, { signal: AbortSignal.timeout(8_000) });
+  return res.ok ? ((await res.json()).channel_id ?? null) : null;
+}
+
+// The newest messages in a channel (the bot needs to see the channel)
+export async function getChannelMessages(channelId: string, limit = 50): Promise<any[]> {
+  return (await discordGet(`/channels/${channelId}/messages?limit=${Math.min(100, limit)}`)) ?? [];
 }
