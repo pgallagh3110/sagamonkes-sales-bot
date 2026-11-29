@@ -30,6 +30,11 @@ export const USER_SHAPE = `{
   "monkes": { "total": 1, "unlisted": 1 },
   "hasDiscord": true,
   "hasWaveDrop": true,
+  "movement": {                   // null until there's history
+    "rank": 3,                    // places climbed since "since" (negative = fell)
+    "score": 25,                  // merits gained since then
+    "since": "2026-11-22"         // normally a week ago
+  },
   "bonuses": {
     "head": 0, "fur": 0, "clothing": 0, "mouth": 0, "eyes": 0, "wave": 0,
     "unlisted": 150, "genesis": 50, "squatch": 25, "datCats": 25,
@@ -97,6 +102,20 @@ export const ENDPOINTS: Endpoint[] = [
   "lastUpdated": "2026-11-29T18:31:16.427Z"
 }`,
     errors: ["400 bad_request: not a valid id", "404 not_found: no MonkeMerits record for this user"],
+  },
+  {
+    method: "GET",
+    path: "/climbers",
+    summary: "Holders who climbed the most places over the last week, biggest climb first.",
+    scope: "public",
+    params: [{ name: "limit", in: "query", description: "How many, 1 to 50. Default 10." }],
+    example: "/climbers?limit=5",
+    response: `{
+  "lastUpdated": "2026-11-29T18:31:16.427Z",
+  "users": [ <user>, … ]          // each with movement
+}`,
+    errors: [],
+    notes: ["Rank history started on 2026-11-29, so for the first week \"since\" is the first day recorded."],
   },
   {
     method: "GET",

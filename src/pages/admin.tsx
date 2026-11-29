@@ -41,12 +41,12 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs";
+type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "weekly" | "keys" | "docs";
 
 const SECTIONS: { title: string; tabs: { id: Tab; label: string }[] }[] = [
   { title: "status", tabs: [{ id: "overview", label: "overview" }] },
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
-  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
+  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "weekly", label: "weekly post" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
 ];
 const TABS = SECTIONS.flatMap((s) => s.tabs.map((t) => t.id));
 
@@ -291,6 +291,7 @@ function Dashboard() {
       {tab === "pings" && settings && <TraitPings settings={settings} setSettings={setSettings} catalog={catalog} roles={roles} />}
       {tab === "settings" && settings && <SettingsPanel settings={settings} setSettings={setSettings} />}
       {tab === "updates" && <MeritsUpdatesPanel />}
+      {tab === "weekly" && <WeeklyPostPanel />}
       {tab === "keys" && <ApiKeysPanel />}
       {tab === "docs" && <ApiDocsPanel />}
 
@@ -1165,6 +1166,137 @@ function MeritsUpdatesPanel() {
       ) : (
         <p className="text-xxs text-gray-500">Updates run on their own each day (Coolify cron).</p>
       )}
+    </div>
+  );
+}
+
+// ---- MonkeMerits weekly climbers post --------------------------------------
+interface WeeklyPostData {
+  settings: { enabled: boolean; channelId: string | null; weekday: number; hour: number; lastPostedAt: string | null; updatedAt: string | null; updatedBy: string | null };
+  channels: { id: string; name: string; category: string | null }[];
+  preview: { username: string | null; rank: number; rankChange7d: number; scoreChange7d: number; rankChangeSince: string }[];
+}
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function WeeklyPostPanel() {
+  const [data, setData] = useState<WeeklyPostData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<{ enabled: boolean; channelId: string; weekday: number; hour: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+
+  const load = useCallback(() => {
+    api<WeeklyPostData>("/api/admin/weekly-post")
+      .then((d) => {
+        setData(d);
+        setForm({ enabled: d.settings.enabled, channelId: d.settings.channelId ?? "", weekday: d.settings.weekday, hour: d.settings.hour });
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  if (error) return <Note tone="bad">{error}</Note>;
+  if (!data || !form) return <p className="text-xs">loading…</p>;
+
+  const s = data.settings;
+  const dirty = form.enabled !== s.enabled || form.channelId !== (s.channelId ?? "") || form.weekday !== s.weekday || form.hour !== s.hour;
+
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("/api/admin/weekly-post", { method: "PUT", body: JSON.stringify({ ...form, channelId: form.channelId || null }) });
+      setMsg({ tone: "ok", text: form.enabled ? `Saved. It posts every ${WEEKDAYS[form.weekday]} at ${String(form.hour).padStart(2, "0")}:00 UK time.` : "Saved. The weekly post is off." });
+      load();
+    } catch (e: any) {
+      setMsg({ tone: "bad", text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const byCategory = data.channels.reduce<Record<string, WeeklyPostData["channels"]>>((acc, c) => {
+    (acc[c.category ?? "no category"] ??= []).push(c);
+    return acc;
+  }, {});
+  const days = (since: string) => Math.max(1, Math.round((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(since)) / 86400_000));
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Panel title="weekly climbers post">
+        <p className="mb-4 text-xxs leading-relaxed text-gray-300">
+          Once a week MechaMonke posts the 10 holders who climbed the most places on the MonkeMerits leaderboard. Only rank movement: no sales or volume. Nothing is
+          posted in a week where nobody climbed.
+        </p>
+        <div className="space-y-4">
+          <label className="block">
+            <span className="mb-1 block text-xxs text-gray-400">channel</span>
+            <select value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })} className="w-full">
+              <option value="">pick a channel…</option>
+              {Object.entries(byCategory).map(([cat, chans]) => (
+                <optgroup key={cat} label={cat}>
+                  {chans.map((c) => (
+                    <option key={c.id} value={c.id}>#{c.name}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <div className="flex flex-wrap gap-3">
+            <label className="block">
+              <span className="mb-1 block text-xxs text-gray-400">day</span>
+              <select value={form.weekday} onChange={(e) => setForm({ ...form, weekday: Number(e.target.value) })} className="w-40">
+                {WEEKDAYS.map((d, i) => (
+                  <option key={d} value={i}>{d}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xxs text-gray-400">time (uk)</span>
+              <select value={form.hour} onChange={(e) => setForm({ ...form, hour: Number(e.target.value) })} className="w-28">
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="max-w-xs">
+            <Toggle label="post every week" checked={form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button onClick={save} disabled={busy || !dirty} className="monke-button monke-button-active">
+              save
+            </button>
+            <span className="text-xxs text-gray-500">
+              {s.lastPostedAt ? `last posted ${ago(s.lastPostedAt)}` : "not posted yet"}
+              {s.updatedBy ? ` · saved by ${s.updatedBy}` : ""}
+            </span>
+          </div>
+          {msg && <Note tone={msg.tone}>{msg.text}</Note>}
+        </div>
+      </Panel>
+
+      <Panel title="preview (if it posted now)">
+        {data.preview.length === 0 ? (
+          <p className="text-xxs leading-relaxed text-gray-400">
+            Nobody has climbed yet. Rank history started on 29 nov 2026, so climbers appear after the next daily update.
+          </p>
+        ) : (
+          <div className="border-l-4 border-monke-green bg-monke-card p-4">
+            <div className="mb-3 text-xs font-bold">This week&apos;s biggest MonkeMerits climbers</div>
+            <ol className="space-y-1.5 text-xxs">
+              {data.preview.map((u, i) => (
+                <li key={i}>
+                  {i + 1}. <b>{u.username ?? "no name"}</b> · <span className="text-monke-green">▲{u.rankChange7d}</span>
+                  {days(u.rankChangeSince) >= 7 ? " this week" : ` in ${days(u.rankChangeSince)} days`} · now #{u.rank} (+{u.scoreChange7d} merits)
+                </li>
+              ))}
+            </ol>
+            <p className="mt-3 text-xxs text-gray-400">See where you stand with /merits.</p>
+          </div>
+        )}
+      </Panel>
     </div>
   );
 }
