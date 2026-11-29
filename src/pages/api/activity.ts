@@ -44,6 +44,8 @@ const IMAGE_DEADLINE_MS = 45_000; // give up on an image download by this point
 // Lock lifetime: longer than maxDuration, so a run killed by Vercel can't
 // leave the lock held for more than a minute or so.
 const LOCK_TTL_MS = 70_000;
+// Only start another pass (for a trigger that came in mid-run) before this
+const RERUN_BEFORE_MS = 25_000;
 
 // Listing cooldown, trait pings and pause switches come from the dashboard
 // settings (utils/botSettings.ts), loaded at the start of each run.
@@ -128,11 +130,59 @@ function marketplaceName(source: string | undefined): string {
     .join(" ");
 }
 
+// Tensor's compressed-NFT marketplace program
+export const TENSOR_CNFT_PROGRAM = "TCMPhJdwDryooaGtiocG1u3xcYbRpiJzb283XfCZsDp";
+const MIN_SALE_LAMPORTS = 10_000_000; // 0.01 SOL: below this, not a sale
+
+// A Tensor sale Helius doesn't label as one. Selling into a bid (a collection
+// or trait bid) comes back as a plain COMPRESSED_NFT_TRANSFER with no
+// events.nft, so it's recognised from what the transaction did: it ran
+// Tensor's program, moved a Monke to a new owner, and paid the old owner.
+// The price is everything paid out to accounts other than the buyer (seller,
+// royalties, Tensor's fee); the buyer only gets back the closed bid's rent.
+function toUnlabelledTensorSale(tx: any): Sale | null {
+  const usesTensor = (tx?.instructions ?? []).some((i: any) => i.programId === TENSOR_CNFT_PROGRAM);
+  if (!usesTensor) return null;
+
+  const moved = (tx.events?.compressed ?? []).find(
+    (c: any) =>
+      c.treeId === SAGA_MONKE_TREE &&
+      c.oldLeafOwner &&
+      c.newLeafOwner &&
+      c.oldLeafOwner !== c.newLeafOwner
+  );
+  if (!moved?.assetId) return null;
+
+  const seller: string = moved.oldLeafOwner;
+  const buyer: string = moved.newLeafOwner;
+  const feeBack = tx.feePayer === seller ? Number(tx.fee ?? 0) : 0;
+  const changes: any[] = tx.accountData ?? [];
+  const sellerGain =
+    Number(changes.find((a) => a.account === seller)?.nativeBalanceChange ?? 0) + feeBack;
+  if (sellerGain < MIN_SALE_LAMPORTS) return null; // moved without payment: not a sale
+
+  const paidOut =
+    changes
+      .filter((a) => a.account !== buyer && Number(a.nativeBalanceChange) > 0)
+      .reduce((sum, a) => sum + Number(a.nativeBalanceChange), 0) + feeBack;
+
+  return {
+    kind: "sale",
+    signature: tx.signature,
+    assetId: moved.assetId,
+    buyer,
+    seller,
+    price: Math.round(paidOut / 1e6) / 1e3, // SOL, to 0.001
+    marketplace: "Tensor",
+    blockTime: tx.timestamp,
+  };
+}
+
 // Turn a parsed transaction into a sale or a new listing, or null if it's
 // neither (transfers, cancelled listings, etc. are ignored)
 export function toEvent(tx: any): Sale | null {
   const nft = tx?.events?.nft;
-  if (!nft || !nft.amount || nft.amount <= 0) return null;
+  if (!nft || !nft.amount || nft.amount <= 0) return tx ? toUnlabelledTensorSale(tx) : null;
 
   const type = String(tx.type);
   const isListing = type === "NFT_LISTING";
@@ -206,6 +256,23 @@ async function acquireLock(state: Collection<any>): Promise<string | null> {
     if (isDuplicateKey(err)) return null;
     throw err;
   }
+}
+
+// Called when the lock is busy: ask the run holding it to scan once more
+// before it finishes, so whatever triggered this call isn't left waiting for
+// the next trigger. Returns false if the lock was released meanwhile.
+async function requestRerun(state: Collection<any>): Promise<boolean> {
+  const r = await state.updateOne(
+    { _id: LOCK_ID, expiresAt: { $gte: new Date() } },
+    { $set: { rerun: true } }
+  );
+  return r.matchedCount > 0;
+}
+
+// The lock holder takes (and clears) a pending rerun request
+async function takeRerunRequest(state: Collection<any>, owner: string): Promise<boolean> {
+  const r = await state.updateOne({ _id: LOCK_ID, owner, rerun: true }, { $unset: { rerun: "" } });
+  return r.modifiedCount > 0;
 }
 
 async function releaseLock(state: Collection<any>, owner: string) {
@@ -283,8 +350,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Dry runs only read, so they don't need (or block) the lock
     if (!dryRun) {
       lockOwner = await acquireLock(state);
+      // Busy: leave a rerun request for the running run. If that run let go
+      // in the meantime, try once more to take the lock and run ourselves.
+      if (!lockOwner && !(await requestRerun(state))) lockOwner = await acquireLock(state);
       if (!lockOwner) {
-        console.log("Another run is in progress; exiting");
+        console.log("Another run is in progress; asked it to scan again");
         return res.status(200).json({ message: "Another run is in progress" });
       }
       await ensureIndexes(sales, listings);
@@ -294,238 +364,251 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const settings = await getSettings(db);
     const cooldownSeconds = Math.max(0, settings.listingCooldownHours) * 3600;
 
-    const cursorDoc = await state.findOne({ _id: CURSOR_ID });
-    const lookbackHours = Number(req.query.lookbackHours);
+    // A trigger that arrives while this run holds the lock only leaves a
+    // rerun request (see requestRerun), so scan again before letting go: a
+    // sale in a burst of transfers is then posted now, not at the next trigger.
+    let scanned = 0;
+    const posted: string[] = [];
+    for (let pass = 1; ; pass++) {
+      const cursorDoc = await state.findOne({ _id: CURSOR_ID });
+      const lookbackHours = Number(req.query.lookbackHours);
 
-    let sigs: SigInfo[];
-    if (dryRun && lookbackHours > 0) {
-      sigs = await getNewSignatures(undefined, Math.floor(Date.now() / 1000) - lookbackHours * 3600);
-    } else if (cursorDoc?.lastSignature) {
-      sigs = await getNewSignatures(cursorDoc.lastSignature);
-    } else {
-      sigs = await getNewSignatures(
-        undefined,
-        Math.floor(Date.now() / 1000) - FIRST_RUN_LOOKBACK_SECONDS
-      );
-      // Nothing in the last hour on a first run: start the cursor at the newest tx
-      if (!sigs.length && !dryRun) {
-        const [latest] = await rpc("getSignaturesForAddress", [SAGA_MONKE_TREE, { limit: 1 }]);
-        if (latest) {
-          await state.updateOne(
-            { _id: CURSOR_ID },
-            { $set: { lastSignature: latest.signature, updatedAt: new Date() } },
-            { upsert: true }
-          );
+      let sigs: SigInfo[];
+      if (dryRun && lookbackHours > 0) {
+        sigs = await getNewSignatures(undefined, Math.floor(Date.now() / 1000) - lookbackHours * 3600);
+      } else if (cursorDoc?.lastSignature) {
+        sigs = await getNewSignatures(cursorDoc.lastSignature);
+      } else {
+        sigs = await getNewSignatures(
+          undefined,
+          Math.floor(Date.now() / 1000) - FIRST_RUN_LOOKBACK_SECONDS
+        );
+        // Nothing in the last hour on a first run: start the cursor at the newest tx
+        if (!sigs.length && !dryRun) {
+          const [latest] = await rpc("getSignaturesForAddress", [SAGA_MONKE_TREE, { limit: 1 }]);
+          if (latest) {
+            await state.updateOne(
+              { _id: CURSOR_ID },
+              { $set: { lastSignature: latest.signature, updatedAt: new Date() } },
+              { upsert: true }
+            );
+          }
         }
       }
-    }
 
-    const okSigs = sigs.filter((s) => !s.err).map((s) => s.signature);
-    const parsed = okSigs.length ? await parseTransactions(okSigs) : new Map();
+      const okSigs = sigs.filter((s) => !s.err).map((s) => s.signature);
+      const parsed = okSigs.length ? await parseTransactions(okSigs) : new Map();
 
-    let lastDone: string | undefined;
-    const posted: string[] = [];
-    const preview: any[] = [];
-    // assetId -> blockTime of listings previewed in this dry run
-    const previewedListings = new Map<string, number>();
+      let lastDone: string | undefined;
+      const preview: any[] = [];
+      // assetId -> blockTime of listings previewed in this dry run
+      const previewedListings = new Map<string, number>();
 
-    for (const info of sigs) {
-      // Don't start new work late in the run; the next run picks up from here
-      if (elapsed() > START_NEW_ITEM_BEFORE_MS) {
-        console.log("Time budget reached; next run will continue");
-        break;
-      }
+      for (const info of sigs) {
+        // Don't start new work late in the run; the next run picks up from here
+        if (elapsed() > START_NEW_ITEM_BEFORE_MS) {
+          console.log("Time budget reached; next run will continue");
+          break;
+        }
 
-      const sale = info.err ? null : toEvent(parsed.get(info.signature));
-      if (!sale) {
-        lastDone = info.signature; // not a sale or listing: nothing to do
-        continue;
-      }
+        const sale = info.err ? null : toEvent(parsed.get(info.signature));
+        if (!sale) {
+          lastDone = info.signature; // not a sale or listing: nothing to do
+          continue;
+        }
 
-      // Paused from the dashboard: skip (not held for later), keep reading
-      if (
-        !dryRun &&
-        ((sale.kind === "sale" && settings.salesPaused) ||
-          (sale.kind === "listing" && settings.listingsPaused))
-      ) {
-        console.log(`${sale.kind === "sale" ? "Sales" : "Listings"} paused; skipping`, sale.signature);
-        lastDone = info.signature;
-        continue;
-      }
-
-      const store = sale.kind === "sale" ? sales : listings;
-      if (await store.findOne({ signature: sale.signature })) {
-        lastDone = info.signature; // already claimed/posted
-        continue;
-      }
-
-      // Listing cooldown, quick read-only check first (the atomic claim comes
-      // later, just before posting)
-      if (sale.kind === "listing" && cooldownSeconds > 0) {
-        const since = sale.blockTime - cooldownSeconds;
-        const previewed = previewedListings.get(sale.assetId);
-        const recent =
-          (previewed !== undefined && previewed >= since) ||
-          (await listings.findOne({ nft_id: sale.assetId, blockTime: { $gte: since } }));
-        if (recent) {
-          console.log(`Listing cooldown: ${sale.assetId} was posted within the cooldown; skipping`);
+        // Paused from the dashboard: skip (not held for later), keep reading
+        if (
+          !dryRun &&
+          ((sale.kind === "sale" && settings.salesPaused) ||
+            (sale.kind === "listing" && settings.listingsPaused))
+        ) {
+          console.log(`${sale.kind === "sale" ? "Sales" : "Listings"} paused; skipping`, sale.signature);
           lastDone = info.signature;
           continue;
         }
-      }
 
-      const asset = await getAsset(sale.assetId);
-      const inCollection = (asset?.grouping ?? []).some(
-        (g: any) => g.group_key === "collection" && g.group_value === SAGA_MONKE_COLLECTION
-      );
-      if (!inCollection) {
+        const store = sale.kind === "sale" ? sales : listings;
+        if (await store.findOne({ signature: sale.signature })) {
+          lastDone = info.signature; // already claimed/posted
+          continue;
+        }
+
+        // Listing cooldown, quick read-only check first (the atomic claim comes
+        // later, just before posting)
+        if (sale.kind === "listing" && cooldownSeconds > 0) {
+          const since = sale.blockTime - cooldownSeconds;
+          const previewed = previewedListings.get(sale.assetId);
+          const recent =
+            (previewed !== undefined && previewed >= since) ||
+            (await listings.findOne({ nft_id: sale.assetId, blockTime: { $gte: since } }));
+          if (recent) {
+            console.log(`Listing cooldown: ${sale.assetId} was posted within the cooldown; skipping`);
+            lastDone = info.signature;
+            continue;
+          }
+        }
+
+        const asset = await getAsset(sale.assetId);
+        const inCollection = (asset?.grouping ?? []).some(
+          (g: any) => g.group_key === "collection" && g.group_value === SAGA_MONKE_COLLECTION
+        );
+        if (!inCollection) {
+          lastDone = info.signature;
+          continue;
+        }
+
+        const name: string = asset?.content?.metadata?.name ?? "";
+        const monkeNumber = name.match(/#\s*(\d+)/)?.[1] ?? "?";
+        const displayName = name || `MONKE #${monkeNumber}`;
+        const imageUrl: string | undefined =
+          asset?.content?.links?.image ?? asset?.content?.files?.[0]?.uri;
+        const attributes = sale.kind === "listing" ? getAttributes(asset, sale.assetId) : {};
+
+        if (dryRun) {
+          if (sale.kind === "listing") {
+            preview.push({ ...sale, name, monkeNumber, imageUrl, attributes, roles: rolesForAttributes(attributes, settings.traitRoles) });
+            previewedListings.set(sale.assetId, sale.blockTime);
+          } else {
+            preview.push({ ...sale, name, monkeNumber, imageUrl });
+          }
+          continue;
+        }
+
+        const image = await downloadFirstImage(
+          [asset?.content?.links?.image, asset?.content?.files?.[0]?.uri, asset?.content?.files?.[0]?.cdn_uri],
+          { attempts: 2, delayMs: 1_000, deadline: started + IMAGE_DEADLINE_MS }
+        );
+
+        if (!image) {
+          const p = await pending.findOneAndUpdate(
+            { signature: sale.signature },
+            { $inc: { attempts: 1 }, $setOnInsert: { createdAt: new Date() } },
+            { upsert: true, returnDocument: "after" }
+          );
+          const attempts = (p as any)?.attempts ?? (p as any)?.value?.attempts ?? 1;
+          if (attempts < MAX_IMAGE_ATTEMPTS) {
+            console.warn(`Image not ready for Monke #${monkeNumber} (attempt ${attempts}); retrying next run`);
+            break; // keep the cursor here so this item is retried
+          }
+          console.error(`Giving up on image for Monke #${monkeNumber}; not posted`, sale.signature);
+          await pending.updateOne({ signature: sale.signature }, { $set: { skipped: true } });
+          lastDone = info.signature;
+          continue;
+        }
+
+        // Atomic listing cooldown claim
+        if (sale.kind === "listing" && cooldownSeconds > 0) {
+          if (!(await claimListingCooldown(cooldowns, sale.assetId, sale.blockTime, cooldownSeconds))) {
+            console.log(`Listing cooldown (claim): ${sale.assetId} is in cooldown; skipping`);
+            lastDone = info.signature;
+            continue;
+          }
+        }
+
+        // Claim the record BEFORE posting. The unique signature index means
+        // only one run can win this insert, so only one run posts.
+        const record =
+          sale.kind === "sale"
+            ? {
+                signature: sale.signature,
+                tokenMint: sale.assetId,
+                collection: SALES_COLLECTION_TAG,
+                blockTime: sale.blockTime,
+                buyer: sale.buyer,
+                seller: sale.seller,
+                price: sale.price,
+                image: imageUrl ?? image.sourceUrl,
+                marketplace: sale.marketplace,
+                status: "claimed",
+                createdAt: new Date(),
+              }
+            : {
+                // Same shape as the old Magic Eden listings records, plus signature
+                id: sale.signature,
+                signature: sale.signature,
+                nft_id: sale.assetId,
+                blockTime: sale.blockTime, // used by the listing cooldown
+                collection_id: SALES_COLLECTION_TAG,
+                event_timestamp: new Date(sale.blockTime * 1000).toISOString(),
+                seller_address: sale.seller,
+                price: sale.price,
+                marketplace: sale.marketplace,
+                permalink: tensorUrl(sale.assetId),
+                nft_details: { name, mint: sale.assetId, attributes },
+                status: "claimed",
+                createdAt: new Date(),
+              };
+
+        try {
+          await store.insertOne(record);
+        } catch (err) {
+          if (isDuplicateKey(err)) {
+            console.log("Already claimed by another run:", sale.signature);
+            lastDone = info.signature;
+            continue;
+          }
+          throw err;
+        }
+
+        // Post. If posting fails, undo the claim (and cooldown) so the next run
+        // retries it, and stop here so the cursor doesn't move past it.
+        try {
+          const sent =
+            sale.kind === "sale"
+              ? await sendToDiscord(sale, monkeNumber, image)
+              : await sendListingToDiscord(sale, displayName, attributes, rolesForAttributes(attributes, settings.traitRoles), image);
+          if (!sent) throw new Error("Discord webhook not configured");
+        } catch (err) {
+          console.error(`Posting failed for ${sale.signature}; will retry next run:`, err);
+          await store.deleteOne({ signature: sale.signature, status: "claimed" });
+          if (sale.kind === "listing") await cooldowns.deleteOne({ _id: sale.assetId });
+          break;
+        }
+
+        await store.updateOne(
+          { signature: sale.signature },
+          { $set: { status: "posted", postedAt: new Date() } }
+        );
+        await pending.deleteOne({ signature: sale.signature });
+
+        posted.push(sale.signature);
         lastDone = info.signature;
-        continue;
+        await delay(500);
       }
-
-      const name: string = asset?.content?.metadata?.name ?? "";
-      const monkeNumber = name.match(/#\s*(\d+)/)?.[1] ?? "?";
-      const displayName = name || `MONKE #${monkeNumber}`;
-      const imageUrl: string | undefined =
-        asset?.content?.links?.image ?? asset?.content?.files?.[0]?.uri;
-      const attributes = sale.kind === "listing" ? getAttributes(asset, sale.assetId) : {};
 
       if (dryRun) {
-        if (sale.kind === "listing") {
-          preview.push({ ...sale, name, monkeNumber, imageUrl, attributes, roles: rolesForAttributes(attributes, settings.traitRoles) });
-          previewedListings.set(sale.assetId, sale.blockTime);
-        } else {
-          preview.push({ ...sale, name, monkeNumber, imageUrl });
-        }
-        continue;
+        return res.status(200).json({
+          dryRun: true,
+          scanned: sigs.length,
+          sales: preview.filter((p) => p.kind === "sale"),
+          listings: preview.filter((p) => p.kind === "listing"),
+        });
       }
 
-      const image = await downloadFirstImage(
-        [asset?.content?.links?.image, asset?.content?.files?.[0]?.uri, asset?.content?.files?.[0]?.cdn_uri],
-        { attempts: 2, delayMs: 1_000, deadline: started + IMAGE_DEADLINE_MS }
-      );
-
-      if (!image) {
-        const p = await pending.findOneAndUpdate(
-          { signature: sale.signature },
-          { $inc: { attempts: 1 }, $setOnInsert: { createdAt: new Date() } },
-          { upsert: true, returnDocument: "after" }
+      if (lastDone) {
+        await state.updateOne(
+          { _id: CURSOR_ID },
+          { $set: { lastSignature: lastDone, updatedAt: new Date() } },
+          { upsert: true }
         );
-        const attempts = (p as any)?.attempts ?? (p as any)?.value?.attempts ?? 1;
-        if (attempts < MAX_IMAGE_ATTEMPTS) {
-          console.warn(`Image not ready for Monke #${monkeNumber} (attempt ${attempts}); retrying next run`);
-          break; // keep the cursor here so this item is retried
-        }
-        console.error(`Giving up on image for Monke #${monkeNumber}; not posted`, sale.signature);
-        await pending.updateOne({ signature: sale.signature }, { $set: { skipped: true } });
-        lastDone = info.signature;
+      }
+
+      scanned += sigs.length;
+      if (elapsed() < RERUN_BEFORE_MS && (await takeRerunRequest(state, lockOwner!))) {
+        console.log(`Triggered again during the run; scanning again (pass ${pass + 1})`);
         continue;
       }
-
-      // Atomic listing cooldown claim
-      if (sale.kind === "listing" && cooldownSeconds > 0) {
-        if (!(await claimListingCooldown(cooldowns, sale.assetId, sale.blockTime, cooldownSeconds))) {
-          console.log(`Listing cooldown (claim): ${sale.assetId} is in cooldown; skipping`);
-          lastDone = info.signature;
-          continue;
-        }
-      }
-
-      // Claim the record BEFORE posting. The unique signature index means
-      // only one run can win this insert, so only one run posts.
-      const record =
-        sale.kind === "sale"
-          ? {
-              signature: sale.signature,
-              tokenMint: sale.assetId,
-              collection: SALES_COLLECTION_TAG,
-              blockTime: sale.blockTime,
-              buyer: sale.buyer,
-              seller: sale.seller,
-              price: sale.price,
-              image: imageUrl ?? image.sourceUrl,
-              marketplace: sale.marketplace,
-              status: "claimed",
-              createdAt: new Date(),
-            }
-          : {
-              // Same shape as the old Magic Eden listings records, plus signature
-              id: sale.signature,
-              signature: sale.signature,
-              nft_id: sale.assetId,
-              blockTime: sale.blockTime, // used by the listing cooldown
-              collection_id: SALES_COLLECTION_TAG,
-              event_timestamp: new Date(sale.blockTime * 1000).toISOString(),
-              seller_address: sale.seller,
-              price: sale.price,
-              marketplace: sale.marketplace,
-              permalink: tensorUrl(sale.assetId),
-              nft_details: { name, mint: sale.assetId, attributes },
-              status: "claimed",
-              createdAt: new Date(),
-            };
-
-      try {
-        await store.insertOne(record);
-      } catch (err) {
-        if (isDuplicateKey(err)) {
-          console.log("Already claimed by another run:", sale.signature);
-          lastDone = info.signature;
-          continue;
-        }
-        throw err;
-      }
-
-      // Post. If posting fails, undo the claim (and cooldown) so the next run
-      // retries it, and stop here so the cursor doesn't move past it.
-      try {
-        const sent =
-          sale.kind === "sale"
-            ? await sendToDiscord(sale, monkeNumber, image)
-            : await sendListingToDiscord(sale, displayName, attributes, rolesForAttributes(attributes, settings.traitRoles), image);
-        if (!sent) throw new Error("Discord webhook not configured");
-      } catch (err) {
-        console.error(`Posting failed for ${sale.signature}; will retry next run:`, err);
-        await store.deleteOne({ signature: sale.signature, status: "claimed" });
-        if (sale.kind === "listing") await cooldowns.deleteOne({ _id: sale.assetId });
-        break;
-      }
-
-      await store.updateOne(
-        { signature: sale.signature },
-        { $set: { status: "posted", postedAt: new Date() } }
-      );
-      await pending.deleteOne({ signature: sale.signature });
-
-      posted.push(sale.signature);
-      lastDone = info.signature;
-      await delay(500);
-    }
-
-    if (dryRun) {
-      return res.status(200).json({
-        dryRun: true,
-        scanned: sigs.length,
-        sales: preview.filter((p) => p.kind === "sale"),
-        listings: preview.filter((p) => p.kind === "listing"),
-      });
-    }
-
-    if (lastDone) {
-      await state.updateOne(
-        { _id: CURSOR_ID },
-        { $set: { lastSignature: lastDone, updatedAt: new Date() } },
-        { upsert: true }
-      );
+      break;
     }
 
     await state.updateOne(
       { _id: LAST_RUN_ID },
-      { $set: { at: new Date(), scanned: sigs.length, posted: posted.length, ok: true } },
+      { $set: { at: new Date(), scanned, posted: posted.length, ok: true } },
       { upsert: true }
     );
 
-    result = { status: 200, body: { message: "Success", scanned: sigs.length, posted: posted.length } };
+    result = { status: 200, body: { message: "Success", scanned, posted: posted.length } };
   } catch (error) {
     console.error("Error processing Saga Monke sales:", error);
     result = { status: 500, body: { error: "Internal Server Error" } };
@@ -621,7 +704,7 @@ export async function sendListingToDiscord(
 }
 
 // Returns false if the sales webhook isn't configured
-async function sendToDiscord(
+export async function sendToDiscord(
   sale: Sale,
   monkeNumber: string,
   imageFile: ImageFile

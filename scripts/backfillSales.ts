@@ -49,6 +49,13 @@ async function main() {
   let saved = 0, existing = 0;
   for (const s of found) {
     if (!s) continue;
+    if (!write) {
+      // Preview: list the ones not saved yet
+      if (!(await sales.findOne({ signature: s.signature }))) {
+        console.log(`  new: ${new Date(s.blockTime * 1000).toISOString()}  ${s.price} SOL  ${s.marketplace}  ${s.signature}`);
+      } else existing++;
+      continue;
+    }
     // Name and image, like the live bot stores (only fetched when saving)
     const asset = write ? await rpc("getAsset", { id: s.assetId }).catch(() => null) : null;
     const record = {
@@ -80,7 +87,7 @@ async function main() {
 
   const total = found.reduce((sum, s) => sum + (s?.price ?? 0), 0);
   console.log(`Volume: ${total.toFixed(2)} SOL`);
-  if (write) console.log(`Saved ${saved}, already had ${existing}`);
+  console.log(write ? `Saved ${saved}, already had ${existing}` : `${found.length - existing} not saved yet, ${existing} already saved`);
   await client.close();
 }
 
