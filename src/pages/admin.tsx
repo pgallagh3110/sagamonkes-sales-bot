@@ -41,12 +41,14 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "weekly" | "keys" | "docs";
+type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs" | "weekly" | "alerts";
 
-const SECTIONS: { title: string; tabs: { id: Tab; label: string }[] }[] = [
-  { title: "status", tabs: [{ id: "overview", label: "overview" }] },
+// The side menu: one section per app. A new page is one more line here.
+const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] = [
+  { title: null, tabs: [{ id: "overview", label: "overview" }] },
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
-  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "weekly", label: "weekly post" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
+  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
+  { title: "mechamonke", tabs: [{ id: "weekly", label: "weekly post" }, { id: "alerts", label: "alerts" }] },
 ];
 const TABS = SECTIONS.flatMap((s) => s.tabs.map((t) => t.id));
 
@@ -102,7 +104,7 @@ export default function Admin() {
       </Head>
       <div className="monke flex min-h-screen flex-col">
         <header className="sticky top-0 z-40 h-16 border-b border-gray-700 bg-monke-bg">
-          <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4">
+          <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4">
             <div className="flex items-center gap-3">
               <Image src="/monke-logo.png" alt="" width={44} height={44} className="h-11 w-11" priority />
               <h1 className="text-base font-bold lowercase sm:text-xl">monke control</h1>
@@ -118,7 +120,7 @@ export default function Admin() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-grow px-4 pb-32">
+        <main className="mx-auto w-full max-w-7xl flex-grow px-4 pb-32">
           {status === "loading" && <p className="pt-6 text-xs">loading…</p>}
           {status === "unauthenticated" && <SignIn error={typeof authError === "string" ? authError : undefined} />}
           {status === "authenticated" && <Dashboard />}
@@ -152,7 +154,7 @@ function Footer() {
   ];
   return (
     <footer className="fixed inset-x-0 bottom-0 z-40 h-12 border-t border-gray-700 bg-monke-bg/95 backdrop-blur">
-      <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 text-xxs">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 text-xxs">
         <div className="flex items-center gap-4">
           {FOOTER_SOCIALS.map((s, i) => (
             <a key={s.href} href={s.href} target={s.href.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" className={link} title={s.title}>
@@ -261,26 +263,14 @@ function Dashboard() {
   const botTab = tab === "health" || tab === "pings" || tab === "settings";
 
   return (
-    <div className="pb-24">
-      <nav className="sticky top-16 z-30 -mx-4 mb-6 border-b border-gray-800 bg-monke-bg/95 px-4 py-3 backdrop-blur">
-        <div className="flex gap-6 overflow-x-auto sm:gap-8">
-          {SECTIONS.map((s) => (
-            <div key={s.title} className="shrink-0">
-              <div className="mb-1.5 text-xms lowercase tracking-wider text-gray-500">{s.title}</div>
-              <div className="flex gap-1.5">
-                {s.tabs.map((t) => (
-                  <button key={t.id} onClick={() => setTab(t.id)} className={`monke-button relative ${tab === t.id ? "monke-button-selected" : ""}`}>
-                    {t.label}
-                    {t.id === "overview" && problems > 0 && (
-                      <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center bg-red-400 px-1 text-xms text-black">{problems}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </nav>
+    <div className="flex flex-col pb-24 md:flex-row md:gap-8">
+      <SideMenu tab={tab} setTab={setTab} problems={problems} />
+
+      <div className="min-w-0 flex-1 pt-6">
+      <div className="mb-6 hidden md:block">
+        <div className="text-xms lowercase tracking-wider text-gray-500">{SECTIONS.find((s) => s.tabs.some((t) => t.id === tab))?.title ?? "status"}</div>
+        <h2 className="mt-1 text-base font-bold lowercase">{SECTIONS.flatMap((s) => s.tabs).find((t) => t.id === tab)?.label}</h2>
+      </div>
 
       {botTab && error && <div className="mb-4"><Note tone="bad">{error}</Note></div>}
       {botTab && notice && <div className="mb-4"><Note tone="ok">{notice}</Note></div>}
@@ -294,10 +284,21 @@ function Dashboard() {
       {tab === "weekly" && <WeeklyPostPanel />}
       {tab === "keys" && <ApiKeysPanel />}
       {tab === "docs" && <ApiDocsPanel />}
+      {tab === "alerts" &&
+        (overview ? (
+          <div className="max-w-2xl">
+            <AlertSettingsCard data={overview} reload={loadOverview} />
+          </div>
+        ) : overviewError ? (
+          <Note tone="bad">{overviewError}</Note>
+        ) : (
+          <p className="text-xs">loading…</p>
+        ))}
+      </div>
 
       {dirty && (
         <div className="fixed inset-x-0 bottom-12 z-50 border-t-2 border-white bg-monke-bg">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
             <span className="text-xxs text-amber-300">you have unsaved changes</span>
             <div className="flex gap-2">
               <button onClick={() => setSettings(saved)} className="monke-button">
@@ -311,6 +312,63 @@ function Dashboard() {
         </div>
       )}
     </div>
+  );
+}
+
+// ---- Side menu -------------------------------------------------------------
+// Stays put on wide screens; on phones it folds into a bar with a menu button
+function SideMenu({ tab, setTab, problems }: { tab: Tab; setTab: (t: Tab) => void; problems: number }) {
+  const [open, setOpen] = useState(false);
+  const current = SECTIONS.flatMap((s) => s.tabs).find((t) => t.id === tab)?.label;
+  const go = (t: Tab) => {
+    setTab(t);
+    setOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  const links = (
+    <div className="space-y-6">
+      {SECTIONS.map((s, i) => (
+        <div key={i}>
+          {s.title && <div className="mb-2 px-3 text-xms lowercase tracking-wider text-gray-500">{s.title}</div>}
+          <ul className="space-y-1">
+            {s.tabs.map((t) => (
+              <li key={t.id}>
+                <button
+                  onClick={() => go(t.id)}
+                  className={`flex w-full items-center justify-between border-l-4 px-3 py-2 text-left text-xxs lowercase transition-colors ${
+                    tab === t.id ? "border-monke-green bg-monke-card font-bold text-white" : "border-transparent text-gray-300 hover:border-gray-500 hover:text-white"
+                  }`}
+                >
+                  {t.label}
+                  {t.id === "overview" && problems > 0 && (
+                    <span className="flex h-4 min-w-[1rem] items-center justify-center bg-red-400 px-1 text-xms text-black">{problems}</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <>
+      <aside className="sticky top-16 hidden h-[calc(100vh-7rem)] w-52 shrink-0 overflow-y-auto border-r border-gray-800 py-6 pr-4 md:block">{links}</aside>
+
+      <div className="fixed inset-x-0 top-16 z-30 border-b border-gray-800 bg-monke-bg/95 backdrop-blur md:hidden">
+        <button onClick={() => setOpen(!open)} className="flex w-full items-center justify-between px-4 py-3 text-xxs lowercase">
+          <span className="flex items-center gap-2">
+            <b>{current}</b>
+            {problems > 0 && <span className="flex h-4 min-w-[1rem] items-center justify-center bg-red-400 px-1 text-xms text-black">{problems}</span>}
+          </span>
+          <span className="text-gray-400">{open ? "close ✕" : "menu ☰"}</span>
+        </button>
+        {open && <div className="max-h-[calc(100vh-10rem)] overflow-y-auto border-t border-gray-800 px-1 py-4">{links}</div>}
+      </div>
+      <div className="h-12 md:hidden" />
+    </>
   );
 }
 
@@ -960,7 +1018,9 @@ function OverviewPanel({
         </section>
       ))}
 
-      <AlertSettingsCard data={data} reload={reload} />
+      <button onClick={() => goTo("alerts")} className="text-left text-xxs text-gray-400 hover:text-monke-green">
+        discord alerts: {data.alerts.enabled ? "on" : "off"} · change in mechamonke → alerts
+      </button>
     </div>
   );
 }
