@@ -1208,7 +1208,7 @@ function MeritsUpdatesPanel() {
       {status.canRun ? (
         <Panel title="run an update">
           <p className="mb-4 text-xxs leading-relaxed text-gray-300">
-            The daily cron on Coolify does this on its own. Run one by hand after fixing a failed update, or to see a change straight away.
+            The Coolify cron does this on its own every 6 hours. Run one by hand after fixing a failed update, or to see a change straight away.
           </p>
           <div className="flex flex-wrap gap-3">
             <button onClick={() => run("all")} disabled={busy || !!running || !status.canRun} className="monke-button monke-button-active">
@@ -1224,7 +1224,7 @@ function MeritsUpdatesPanel() {
           {msg && <div className="mt-3"><Note tone={msg.tone}>{msg.text}</Note></div>}
         </Panel>
       ) : (
-        <p className="text-xxs text-gray-500">Updates run on their own each day (Coolify cron).</p>
+        <p className="text-xxs text-gray-500">Updates run on their own every 6 hours (Coolify cron).</p>
       )}
     </div>
   );
@@ -1340,7 +1340,7 @@ function WeeklyPostPanel() {
       <Panel title="preview (if it posted now)">
         {data.preview.length === 0 ? (
           <p className="text-xxs leading-relaxed text-gray-400">
-            Nobody has climbed yet. Rank history started on 29 nov 2026, so climbers appear after the next daily update.
+            Nobody has climbed yet. Rank history started on 29 nov 2026, so climbers appear after the next update.
           </p>
         ) : (
           <div className="border-l-4 border-monke-green bg-monke-card p-4">

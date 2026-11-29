@@ -40,8 +40,8 @@ const MISSED_WINDOW_S = 3 * 3600; // look for unposted sales this far back
 const MISSED_GRACE_S = 10 * 60; // give the bot this long to post a sale
 const STUCK_AFTER_MS = 5 * 60_000;
 const IMAGE_WAIT_WARN_MS = 30 * 60_000;
-const MERITS_MAX_AGE_MS = 26 * 3600_000; // the update runs daily
-const MERITS_STUCK_MS = 90 * 60_000; // a full update takes ~30 min
+const MERITS_MAX_AGE_MS = 13 * 3600_000; // the update runs every 6 hours: two missed runs
+const MERITS_STUCK_MS = 60 * 60_000; // a full update takes ~8 min
 const REMIND_MS = 12 * 3600_000;
 
 const ago = (ms: number) => {
@@ -196,7 +196,7 @@ function paused(settings: { salesPaused: boolean; listingsPaused: boolean }): Ch
 
 // ---- MonkeMerits -----------------------------------------------------------
 
-// The daily update (Coolify cron → merits-back /update/all) saves its
+// The update (Coolify cron every 6 hours → merits-back /update/all) saves its
 // progress in merits_status
 async function meritsUpdate(db: Db): Promise<Check> {
   const s = await db.collection<any>("merits_status").findOne({ _id: "update-job" });
@@ -208,7 +208,7 @@ async function meritsUpdate(db: Db): Promise<Check> {
       ...base,
       level: "bad",
       summary: `An update started ${ago(Date.now() - new Date(s.running.startedAt).getTime())} ago and never finished`,
-      detail: "merits-back probably restarted mid-update. It will run again at the next daily cron, or restart the scheduled task in Coolify.",
+      detail: "merits-back probably restarted mid-update. It will run again at the next scheduled run (every 6 hours), or restart the scheduled task in Coolify.",
     };
   }
   const stoppedBy: string[] = s.last?.result?.problems ?? [];
@@ -233,7 +233,7 @@ async function meritsUpdate(db: Db): Promise<Check> {
   if (!updatedAt) return { ...base, level: "warn", summary: "No full update recorded yet" };
   const age = Date.now() - new Date(updatedAt).getTime();
   if (age > MERITS_MAX_AGE_MS) {
-    return { ...base, level: "bad", summary: `Scores haven't updated for ${ago(age)}`, detail: "The daily cron may have stopped. Check the scheduled task in Coolify." };
+    return { ...base, level: "bad", summary: `Scores haven't updated for ${ago(age)}`, detail: "The 6-hourly cron may have stopped. Check the scheduled task in Coolify." };
   }
   return { ...base, level: "ok", summary: `Scores updated ${ago(age)} ago${s.running ? "; an update is running now" : ""}` };
 }
