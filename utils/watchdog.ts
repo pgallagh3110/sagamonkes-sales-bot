@@ -208,7 +208,7 @@ async function meritsUpdate(db: Db): Promise<Check> {
       ...base,
       level: "bad",
       summary: `An update started ${ago(Date.now() - new Date(s.running.startedAt).getTime())} ago and never finished`,
-      detail: "merits-back probably restarted mid-update. Run it again from monkemerits → updates.",
+      detail: "merits-back probably restarted mid-update. It will run again at the next daily cron, or restart the scheduled task in Coolify.",
     };
   }
   if (s.last && !s.last.ok) {
@@ -224,7 +224,7 @@ async function meritsUpdate(db: Db): Promise<Check> {
   if (!updatedAt) return { ...base, level: "warn", summary: "No full update recorded yet" };
   const age = Date.now() - new Date(updatedAt).getTime();
   if (age > MERITS_MAX_AGE_MS) {
-    return { ...base, level: "bad", summary: `Scores haven't updated for ${ago(age)}`, detail: "The daily cron may have stopped. Check the scheduled task in Coolify, or run it from monkemerits → updates." };
+    return { ...base, level: "bad", summary: `Scores haven't updated for ${ago(age)}`, detail: "The daily cron may have stopped. Check the scheduled task in Coolify." };
   }
   return { ...base, level: "ok", summary: `Scores updated ${ago(age)} ago${s.running ? "; an update is running now" : ""}` };
 }
