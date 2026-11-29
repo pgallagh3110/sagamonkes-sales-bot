@@ -211,6 +211,15 @@ async function meritsUpdate(db: Db): Promise<Check> {
       detail: "merits-back probably restarted mid-update. It will run again at the next daily cron, or restart the scheduled task in Coolify.",
     };
   }
+  const stoppedBy: string[] = s.last?.result?.problems ?? [];
+  if (s.last && !s.last.ok && s.last.result?.published === false && stoppedBy.length) {
+    return {
+      ...base,
+      level: "bad",
+      summary: "The last update was stopped by its safety checks; live scores weren't changed",
+      detail: `It found: ${stoppedBy.join("; ")}. If that's expected (a deliberate scoring change), run the update with ?force=1; otherwise check the merits-back logs in Coolify.`,
+    };
+  }
   if (s.last && !s.last.ok) {
     const failed: string[] = s.last.result?.failed ?? [];
     return {
