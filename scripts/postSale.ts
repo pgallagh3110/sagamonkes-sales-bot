@@ -5,16 +5,34 @@
 //
 //   npx tsx --env-file=.env.local scripts/postSale.ts <signature> [<signature> ...]           # preview
 //   npx tsx --env-file=.env.local scripts/postSale.ts <signature> [<signature> ...] --post    # post + save
+//   (a signature can be shortened to its first 8+ characters)
 
 import { MongoClient } from "mongodb";
-import { parseTransactions, rpc, sendToDiscord, toEvent } from "../src/pages/api/activity";
+import { SAGA_MONKE_TREE, parseTransactions, rpc, sendToDiscord, toEvent } from "../src/pages/api/activity";
 import { downloadFirstImage } from "../utils/media";
 
 const post = process.argv.includes("--post");
-const signatures = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+
+// Signatures can be shortened to their first characters (8+), which are
+// looked up among the Saga Monke tree's last 1000 transactions
+async function resolveSignatures(): Promise<string[]> {
+  let recent: string[] | undefined;
+  const out: string[] = [];
+  for (const arg of args) {
+    if (arg.length >= 80) { out.push(arg); continue; }
+    if (arg.length < 8) throw new Error(`"${arg}": give at least the first 8 characters`);
+    recent ??= (await rpc("getSignaturesForAddress", [SAGA_MONKE_TREE, { limit: 1000 }])).map((s: any) => s.signature);
+    const matches = recent!.filter((s) => s.startsWith(arg));
+    if (matches.length !== 1) throw new Error(`"${arg}" matches ${matches.length} recent transactions`);
+    out.push(matches[0]);
+  }
+  return out;
+}
 
 async function main() {
-  if (!signatures.length) throw new Error("Give at least one transaction signature");
+  if (!args.length) throw new Error("Give at least one transaction signature");
+  const signatures = await resolveSignatures();
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error("MONGODB_URI is not set");
   const client = await new MongoClient(uri).connect();
