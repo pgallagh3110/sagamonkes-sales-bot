@@ -6,6 +6,11 @@
 //   npx tsx --env-file=.env.local scripts/postSale.ts <signature> [<signature> ...]           # preview
 //   npx tsx --env-file=.env.local scripts/postSale.ts <signature> [<signature> ...] --post    # post + save
 //   (a signature can be shortened to its first 8+ characters)
+//
+// Posts to SALES_POST_WEBHOOK: the live sales channel's webhook (the
+// DISCORD_WEBHOOK set in Vercel). Add it to .env.local; the DISCORD_WEBHOOK
+// in .env.local is for testing. The script checks with Discord which server
+// the webhook belongs to and refuses to post unless it's DISCORD_GUILD_ID.
 
 import { MongoClient } from "mongodb";
 import { SAGA_MONKE_TREE, parseTransactions, rpc, sendToDiscord, toEvent } from "../src/pages/api/activity";
@@ -30,8 +35,23 @@ async function resolveSignatures(): Promise<string[]> {
   return out;
 }
 
+// Make sure posts go to the live server's sales channel, never a test server
+async function useLiveWebhook() {
+  const webhook = process.env.SALES_POST_WEBHOOK?.trim();
+  if (!webhook) throw new Error("Set SALES_POST_WEBHOOK in .env.local to the live sales channel's webhook (Vercel's DISCORD_WEBHOOK)");
+  const guild = process.env.DISCORD_GUILD_ID?.match(/\d{15,}/)?.[0];
+  if (!guild) throw new Error("DISCORD_GUILD_ID is not set");
+  const info = await (await fetch(webhook)).json();
+  if (info?.guild_id !== guild) {
+    throw new Error(`SALES_POST_WEBHOOK posts to server ${info?.guild_id ?? "(unknown)"}, not the Saga Monkes server ${guild}; not posting`);
+  }
+  console.log(`Posting with webhook "${info.name}" to channel ${info.channel_id} in server ${guild}`);
+  process.env.DISCORD_WEBHOOK = webhook; // what sendToDiscord posts to
+}
+
 async function main() {
   if (!args.length) throw new Error("Give at least one transaction signature");
+  if (post) await useLiveWebhook();
   const signatures = await resolveSignatures();
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error("MONGODB_URI is not set");
