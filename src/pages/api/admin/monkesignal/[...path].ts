@@ -33,6 +33,9 @@ function routeFor(path: string): AllowedRoute | null {
   if (/^activity\/[a-f0-9]{24}\/review$/i.test(path)) {
     return { methods: ["POST"], controlMethods: ["POST"], query: [] };
   }
+  if (/^jobs\/[a-f0-9]{24}\/retry$/i.test(path)) {
+    return { methods: ["POST"], controlMethods: ["POST"], query: [] };
+  }
   return null;
 }
 

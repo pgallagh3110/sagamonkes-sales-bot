@@ -169,6 +169,25 @@ function SignalActivity() {
   }, [status]);
   useEffect(load, [load]);
 
+  const review = async (event: SignalEvent, nextStatus: "eligible" | "ineligible") => {
+    const reason = window.prompt(`Record the reason for marking this ${nextStatus}:`);
+    if (!reason || reason.trim().length < 10) return;
+    try {
+      await signalApi(`activity/${event._id}/review`, {
+        method: "POST",
+        body: JSON.stringify({
+          expectedStatus: event.eligibility,
+          status: nextStatus,
+          category: nextStatus === "eligible" ? event.category : null,
+          reason,
+        }),
+      });
+      load();
+    } catch (value: any) {
+      setError(value.message);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <Box title="classification review">
@@ -193,6 +212,12 @@ function SignalActivity() {
               </div>
               <p className="mt-2 break-all text-gray-300">{event.eventKey}</p>
               <p className="mt-2 text-gray-500">{event.decisionReasons?.join(" · ") || "no reasons recorded"}</p>
+              {(event.eligibility === "pending_review" || event.eligibility === "pending") && (
+                <div className="mt-3 flex gap-2">
+                  {event.category && <button onClick={() => review(event, "eligible")} className="monke-button">approve</button>}
+                  <button onClick={() => review(event, "ineligible")} className="monke-button">exclude</button>
+                </div>
+              )}
             </article>
           ))}
         </div>
@@ -307,11 +332,37 @@ interface Campaign {
   startsAt: string;
   endsAt: string;
   revision: number;
+  description: string;
+  officialPostIds: string[];
+  approvedHashtags: string[];
+  approvedKeywords: string[];
+  approvedDomains: string[];
+  eligibleCategories: string[];
+  eligibleIdentityTypes: string[];
+  budgetMicroUsd: number;
+  public: boolean;
 }
 
 function SignalCampaigns() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Campaign | null>(null);
+  const [form, setForm] = useState({
+    name: "",
+    slug: "",
+    description: "",
+    objective: "saga",
+    startsAt: "",
+    endsAt: "",
+    hashtags: "",
+    keywords: "",
+    domains: "",
+    officialPostIds: "",
+    categories: "",
+    identityTypes: "original, playable, studio",
+    budgetUsd: "0",
+    reason: "",
+  });
   const load = useCallback(() => {
     signalApi<{ campaigns: Campaign[] }>("campaigns")
       .then((result) => setCampaigns(result.campaigns))
@@ -319,12 +370,124 @@ function SignalCampaigns() {
   }, []);
   useEffect(load, [load]);
 
+  const create = async () => {
+    setError(null);
+    const defaultCategory = ({
+      saga: "original_advocacy",
+      bounce: "bounce_advocacy",
+      studio: "studio_advocacy",
+    } as Record<string, string>)[form.objective];
+    try {
+      const request = {
+        name: form.name,
+        slug: form.slug,
+        description: form.description,
+        objective: form.objective,
+        startsAt: form.startsAt,
+        endsAt: form.endsAt,
+        officialPostIds: form.officialPostIds.split(",").map((value) => value.trim()).filter(Boolean),
+        approvedHashtags: form.hashtags.split(",").map((value) => value.trim()).filter(Boolean),
+        approvedKeywords: form.keywords.split(",").map((value) => value.trim()).filter(Boolean),
+        approvedDomains: form.domains.split(",").map((value) => value.trim()).filter(Boolean),
+        eligibleCategories: form.categories.split(",").map((value) => value.trim()).filter(Boolean).concat(form.categories.trim() ? [] : [defaultCategory]),
+        eligibleIdentityTypes: form.identityTypes.split(",").map((value) => value.trim()).filter(Boolean),
+        budgetMicroUsd: Math.round(Number(form.budgetUsd) * 1_000_000),
+        public: editing?.public ?? false,
+        reason: form.reason,
+        ...(editing ? { expectedRevision: editing.revision } : {}),
+      };
+      await signalApi(editing ? `campaigns/${editing._id}` : "campaigns", {
+        method: editing ? "PUT" : "POST",
+        body: JSON.stringify(request),
+      });
+      setEditing(null);
+      setForm({ name: "", slug: "", description: "", objective: "saga", startsAt: "", endsAt: "", hashtags: "", keywords: "", domains: "", officialPostIds: "", categories: "", identityTypes: "original, playable, studio", budgetUsd: "0", reason: "" });
+      load();
+    } catch (value: any) {
+      setError(value.message);
+    }
+  };
+
+  const edit = (campaign: Campaign) => {
+    const localDate = (value: string) => new Date(value).toISOString().slice(0, 16);
+    setEditing(campaign);
+    setForm({
+      name: campaign.name,
+      slug: campaign.slug,
+      description: campaign.description,
+      objective: campaign.objective,
+      startsAt: localDate(campaign.startsAt),
+      endsAt: localDate(campaign.endsAt),
+      hashtags: campaign.approvedHashtags.join(", "),
+      keywords: campaign.approvedKeywords.join(", "),
+      domains: campaign.approvedDomains.join(", "),
+      officialPostIds: campaign.officialPostIds.join(", "),
+      categories: campaign.eligibleCategories.join(", "),
+      identityTypes: campaign.eligibleIdentityTypes.join(", "),
+      budgetUsd: String(campaign.budgetMicroUsd / 1_000_000),
+      reason: "",
+    });
+  };
+
+  const transition = async (campaign: Campaign, action: string) => {
+    const reason = window.prompt(`Why should this campaign be ${action}d?`);
+    if (!reason || reason.trim().length < 5) return;
+    try {
+      await signalApi(`campaigns/${campaign._id}/action`, {
+        method: "POST",
+        body: JSON.stringify({ action, expectedRevision: campaign.revision, reason }),
+      });
+      load();
+    } catch (value: any) {
+      setError(value.message);
+    }
+  };
+
+  const actionsFor = (status: string) => ({
+    draft: ["schedule", "activate", "cancel"],
+    scheduled: ["activate", "pause", "cancel"],
+    active: ["pause", "complete", "cancel"],
+    paused: ["activate", "complete", "cancel"],
+  }[status] ?? []);
+
   return (
     <div className="space-y-4">
       <Message tone="warn">
         Campaigns are recognition-only. Objective-specific rules keep Bounce and
         Studio reporting separate from Saga advocacy.
       </Message>
+      <Box title={editing ? `edit campaign · revision ${editing.revision}` : "create campaign"}>
+        <div className="grid gap-3 md:grid-cols-2">
+          {(["name", "slug", "startsAt", "endsAt", "hashtags", "keywords", "domains", "officialPostIds", "categories", "identityTypes", "budgetUsd", "reason"] as const).map((field) => (
+            <label key={field} className="text-xxs text-gray-300">
+              <span className="mb-1 block">{field}</span>
+              <input
+                type={field === "startsAt" || field === "endsAt" ? "datetime-local" : field === "budgetUsd" ? "number" : "text"}
+                value={form[field]}
+                onChange={(event) => setForm((current) => ({ ...current, [field]: event.target.value }))}
+                className="w-full border border-gray-600 bg-black p-2 text-white"
+              />
+            </label>
+          ))}
+          <label className="text-xxs text-gray-300">
+            <span className="mb-1 block">objective</span>
+            <select value={form.objective} onChange={(event) => setForm((current) => ({ ...current, objective: event.target.value }))} className="w-full border border-gray-600 bg-black p-2 text-white">
+              <option value="saga">Saga Monkes promotion</option>
+              <option value="bounce">Bounce promotion</option>
+              <option value="studio">Studio awareness</option>
+            </select>
+          </label>
+          <label className="text-xxs text-gray-300 md:col-span-2">
+            <span className="mb-1 block">description</span>
+            <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="min-h-24 w-full border border-gray-600 bg-black p-2 text-white" />
+          </label>
+        </div>
+        <p className="mt-3 text-xxs text-gray-500">Lists are comma-separated. Campaign limits remain subordinate to global spending caps.</p>
+        <div className="mt-3 flex gap-2">
+          <button onClick={create} className="monke-button">{editing ? "save campaign" : "create draft"}</button>
+          {editing && <button onClick={() => setEditing(null)} className="monke-button">cancel edit</button>}
+        </div>
+      </Box>
       <Box title="campaigns">
         {error && <Message tone="bad">{error}</Message>}
         {!error && campaigns.length === 0 && <p className="text-xxs text-gray-400">No campaigns created.</p>}
@@ -337,6 +500,14 @@ function SignalCampaigns() {
               </div>
               <p className="mt-2 text-gray-400">{campaign.objective} · revision {campaign.revision}</p>
               <p className="mt-2 text-gray-500">{new Date(campaign.startsAt).toLocaleDateString()} → {new Date(campaign.endsAt).toLocaleDateString()}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {["draft", "scheduled", "paused"].includes(campaign.status) && (
+                  <button onClick={() => edit(campaign)} className="monke-button">edit</button>
+                )}
+                {actionsFor(campaign.status).map((action) => (
+                  <button key={action} onClick={() => transition(campaign, action)} className="monke-button">{action}</button>
+                ))}
+              </div>
             </article>
           ))}
         </div>
@@ -383,6 +554,20 @@ function SignalCostsJobs() {
     }
   };
 
+  const retry = async (jobId: string) => {
+    const reason = window.prompt("Why should this failed job be retried?");
+    if (!reason || reason.trim().length < 10) return;
+    try {
+      await signalApi(`jobs/${jobId}/retry`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+      load();
+    } catch (value: any) {
+      setError(value.message);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {error && <Message tone="bad">{error}</Message>}
@@ -411,8 +596,14 @@ function SignalCostsJobs() {
       </div>
       <Box title="recent jobs">
         {jobs.length === 0 ? <p className="text-xxs text-gray-400">No jobs recorded.</p> : jobs.slice(0, 20).map((job) => (
-          <div key={job._id} className="flex justify-between border-b border-gray-700 py-2 text-xxs">
-            <span>{job.type}</span><span>{job.state}</span>
+          <div key={job._id} className="flex items-center justify-between gap-2 border-b border-gray-700 py-2 text-xxs">
+            <span>{job.type}</span>
+            <div className="flex items-center gap-2">
+              <span>{job.state}</span>
+              {job.state === "failed" && (
+                <button onClick={() => retry(job._id)} className="monke-button">retry</button>
+              )}
+            </div>
           </div>
         ))}
       </Box>
