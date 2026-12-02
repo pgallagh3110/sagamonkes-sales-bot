@@ -4,7 +4,7 @@
 // trait pings and the cooldown from LISTING_COOLDOWN_HOURS.
 
 import type { Db } from "mongodb";
-import { DEFAULT_TRAIT_ROLES, traitCatalog } from "./traits";
+import { DEFAULT_TRAIT_ROLES, listedTraitValue, traitCatalog } from "./traits";
 
 export { traitCatalog };
 
@@ -82,7 +82,7 @@ export function rolesForAttributes(
   const ids = new Set<string>();
   for (const [trait, value] of Object.entries(attributes)) {
     for (const tr of traitRoles) {
-      if (tr.trait === trait && tr.value === value && tr.roleId) ids.add(tr.roleId);
+      if (tr.trait === trait && listedTraitValue(tr.value) === listedTraitValue(value) && tr.roleId) ids.add(tr.roleId);
     }
   }
   return Array.from(ids).map((id) => `<@&${id}>`);

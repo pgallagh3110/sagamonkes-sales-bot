@@ -11,6 +11,11 @@ export const DEFAULT_TRAIT_ROLES: { trait: string; value: string; roleId: string
 
 const TRAIT_ORDER = ["Background", "Clothing", "Fur", "Eyes", "Head", "Mouth", "Wave"];
 
+// Numbered artwork versions are one trait. "Autonomonke 6" is listed as "Autonomonke".
+export function listedTraitValue(value: string): string {
+  return value.replace(/ \d+$/, "");
+}
+
 export interface CatalogTrait {
   trait: string;
   values: { value: string; count: number }[];
@@ -22,8 +27,9 @@ export function traitCatalog(source: { attributes?: Record<string, string | unde
   for (const item of source) {
     for (const [trait, value] of Object.entries(item.attributes ?? {})) {
       if (!value) continue;
+      const listed = listedTraitValue(value);
       const values = counts.get(trait) ?? new Map<string, number>();
-      values.set(value, (values.get(value) ?? 0) + 1);
+      values.set(listed, (values.get(listed) ?? 0) + 1);
       counts.set(trait, values);
     }
   }

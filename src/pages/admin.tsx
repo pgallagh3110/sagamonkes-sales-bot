@@ -11,6 +11,7 @@ import {
   MonkeSignalView,
 } from "../components/admin/MonkeSignalPanels";
 import { CommunityApprovals } from "../components/admin/CommunityApprovals";
+import { listedTraitValue } from "../../utils/traits";
 
 // Saga Monkes control panel. Same shell as MonkeSignal: pixel wordmark, Sora text.
 const sora = Sora({ subsets: ["latin"], weight: ["400", "600"], variable: "--font-sora" });
@@ -539,11 +540,14 @@ function TraitPings({
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState<string | null>(null);
 
-  const mapping = useMemo(() => new Map(settings.traitRoles.map((t) => [key(t.trait, t.value), t.roleId])), [settings.traitRoles]);
+  const mapping = useMemo(
+    () => new Map(settings.traitRoles.map((t) => [key(t.trait, listedTraitValue(t.value)), t.roleId])),
+    [settings.traitRoles],
+  );
   const roleById = useMemo(() => new Map(roles.map((r) => [r.id, r])), [roles]);
 
   const setRole = (trait: string, value: string, roleId: string) => {
-    const rest = settings.traitRoles.filter((t) => key(t.trait, t.value) !== key(trait, value));
+    const rest = settings.traitRoles.filter((t) => key(t.trait, listedTraitValue(t.value)) !== key(trait, listedTraitValue(value)));
     setSettings({ ...settings, traitRoles: roleId ? [...rest, { trait, value, roleId }] : rest });
   };
 

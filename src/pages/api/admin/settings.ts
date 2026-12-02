@@ -10,6 +10,7 @@ import {
   saveSettings,
   traitCatalog,
 } from "../../../../utils/botSettings";
+import { listedTraitValue } from "../../../../utils/traits";
 
 export const dynamic = "force-dynamic";
 
@@ -44,12 +45,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } else {
     for (const tr of body.traitRoles) {
       const trait = String(tr?.trait ?? "");
-      const value = String(tr?.value ?? "");
+      const value = listedTraitValue(String(tr?.value ?? ""));
       const roleId = String(tr?.roleId ?? "");
       if (!roleId) continue; // no role = no ping
       if (!validPair.has(`${trait}\u0000${value}`)) errors.push(`Unknown trait: ${trait} = ${value}`);
       else if (!roleIds.has(roleId)) errors.push(`Unknown role for ${trait} = ${value}`);
-      else traitRoles.push({ trait, value, roleId });
+      else {
+        const existing = traitRoles.findIndex((saved) => saved.trait === trait && saved.value === value);
+        if (existing >= 0) traitRoles.splice(existing, 1);
+        traitRoles.push({ trait, value, roleId });
+      }
     }
   }
 
