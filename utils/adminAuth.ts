@@ -25,7 +25,18 @@ export async function requireAdmin(
   // Changes must come from this site's own pages
   if (req.method !== "GET") {
     const origin = req.headers.origin;
-    if (origin && new URL(origin).host !== req.headers.host) {
+    if (!origin) {
+      res.status(403).json({ error: "Missing origin" });
+      return null;
+    }
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      res.status(403).json({ error: "Bad origin" });
+      return null;
+    }
+    if (originHost !== req.headers.host) {
       res.status(403).json({ error: "Bad origin" });
       return null;
     }
