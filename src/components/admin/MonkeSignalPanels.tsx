@@ -59,12 +59,17 @@ function Message({
   return <div className={`border-2 p-3 text-xxs ${colors[tone]}`}>{children}</div>;
 }
 
-export function MonkeSignalAdminPanel({ view }: { view: MonkeSignalView }) {
-  if (view === "signal-overview") return <SignalOverview />;
-  if (view === "signal-activity") return <SignalActivity />;
-  if (view === "signal-settings") return <SignalSettings />;
-  if (view === "signal-campaigns") return <SignalCampaigns />;
-  return <SignalCostsJobs />;
+export function MonkeSignalAdminPanel({ view, title }: { view: MonkeSignalView; title: string }) {
+  if (view === "signal-overview") return <SignalOverview title={title} />;
+  return (
+    <>
+      <div className="control-pin"><h2>{title}</h2></div>
+      {view === "signal-activity" && <SignalActivity />}
+      {view === "signal-settings" && <SignalSettings />}
+      {view === "signal-campaigns" && <SignalCampaigns />}
+      {view === "signal-costs" && <SignalCostsJobs />}
+    </>
+  );
 }
 
 interface Status {
@@ -79,7 +84,7 @@ interface Status {
   asOf: string;
 }
 
-function SignalOverview() {
+function SignalOverview({ title }: { title: string }) {
   const [data, setData] = useState<Status | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("Manual Monke Control safety action");
@@ -108,17 +113,11 @@ function SignalOverview() {
   };
 
   return (
-    <div className="space-y-4">
-      <Message tone="warn">
-        MonkeSignal is authoritative for its data and jobs. This dashboard never
-        calls SocialData directly.
-      </Message>
-      {error && <Message tone="bad">{error}</Message>}
-      {!data && !error ? (
-        <p className="text-xs">loading MonkeSignal status…</p>
-      ) : data ? (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div>
+      <div className="control-pin">
+        <h2>{title}</h2>
+        {data && (
+          <div className="control-stats cols-4">
             {[
               ["system", data.emergencyPaused ? "paused" : data.enabled ? "enabled" : "disabled"],
               ["pending jobs", data.queues.pending],
@@ -129,12 +128,24 @@ function SignalOverview() {
               ["coverage", data.coveragePartial ? "partial" : "current"],
               ["last run", data.lastSuccessfulRun ? new Date(data.lastSuccessfulRun).toLocaleString() : "never"],
             ].map(([label, value]) => (
-              <div key={label} className="border border-gray-700 bg-monke-card p-3">
+              <div key={label} className="p-3">
                 <div className="text-xms text-gray-500">{label}</div>
                 <div className="mt-2 break-words text-xs font-bold">{value}</div>
               </div>
             ))}
           </div>
+        )}
+      </div>
+      <div className="mt-4 space-y-4">
+      <Message tone="warn">
+        MonkeSignal is authoritative for its data and jobs. This dashboard never
+        calls SocialData directly.
+      </Message>
+      {error && <Message tone="bad">{error}</Message>}
+      {!data && !error ? (
+        <p className="text-xs">loading MonkeSignal status…</p>
+      ) : data ? (
+        <>
           <Box title="emergency control">
             <label className="mb-2 block text-xxs text-gray-400" htmlFor="signal-pause-reason">
               audited reason
@@ -160,6 +171,7 @@ function SignalOverview() {
           </Box>
         </>
       ) : null}
+      </div>
     </div>
   );
 }
