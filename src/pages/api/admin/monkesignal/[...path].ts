@@ -103,16 +103,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
   } catch {
     return res.status(502).json({
-      error: "MonkeSignal service is unavailable",
+      error: "Can't reach MonkeSignal.",
       requestId,
     });
   }
 
   const body = await upstream.json().catch(() => null);
+  if (body === null || typeof body !== "object") {
+    return res.status(502).json({
+      error: "Can't reach MonkeSignal.",
+      requestId,
+    });
+  }
   if (!upstream.ok) {
     return res.status(upstream.status >= 500 ? 502 : upstream.status).json({
       error:
-        body && typeof body.error === "string"
+        "error" in body && typeof body.error === "string"
           ? body.error
           : `MonkeSignal request failed (${upstream.status})`,
       requestId,
