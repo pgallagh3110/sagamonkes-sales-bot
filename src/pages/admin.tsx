@@ -290,7 +290,7 @@ function Dashboard() {
 
   const botTab = tab === "health" || tab === "pings" || tab === "settings";
   const title = pageTitle(tab);
-  const titledInside = tab === "health" || tab === "updates" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
+  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
 
   return (
     <div>
@@ -305,7 +305,7 @@ function Dashboard() {
       {tab === "overview" && <OverviewPanel title={title} data={overview} error={overviewError} setData={setOverview} reload={loadOverview} goTo={setTab} />}
       {tab === "health" && <HealthPanel title={title} settings={saved} />}
       {botTab && tab !== "health" && !settings && !error && <p className="text-xs">loading settings…</p>}
-      {tab === "pings" && settings && <TraitPings settings={settings} setSettings={setSettings} catalog={catalog} roles={roles} />}
+      {tab === "pings" && settings && <TraitPings title={title} settings={settings} setSettings={setSettings} catalog={catalog} roles={roles} />}
       {tab === "settings" && settings && <SettingsPanel settings={settings} setSettings={setSettings} />}
       {tab === "updates" && <MeritsUpdatesPanel title={title} />}
       {tab === "weekly" && <WeeklyPostPanel />}
@@ -521,11 +521,13 @@ function PostTable({ rows, name, link }: { rows: any[]; name: (r: any) => string
 
 // ---- Trait pings -----------------------------------------------------------
 function TraitPings({
+  title,
   settings,
   setSettings,
   catalog,
   roles,
 }: {
+  title: string;
   settings: Settings;
   setSettings: (s: Settings) => void;
   catalog: Catalog[];
@@ -533,6 +535,7 @@ function TraitPings({
 }) {
   const [filter, setFilter] = useState("");
   const [onlyMapped, setOnlyMapped] = useState(false);
+  const [openTrait, setOpenTrait] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState<string | null>(null);
 
@@ -558,60 +561,76 @@ function TraitPings({
   };
 
   const q = filter.trim().toLowerCase();
+  const groups = catalog
+    .map((group) => ({
+      ...group,
+      values: group.values.filter((value) => {
+        const mapped = !!mapping.get(key(group.trait, value.value));
+        if (onlyMapped && !mapped) return false;
+        return !q || group.trait.toLowerCase().includes(q) || value.value.toLowerCase().includes(q);
+      }),
+    }))
+    .filter((group) => group.values.length > 0);
+  const open = groups.find((group) => group.trait === openTrait) ?? null;
 
   return (
-    <div className="space-y-5">
-      <Note tone="info">
-        When a listed Monke has a trait below, the bot pings its role. Members sign up for these roles through <b>MEE6</b>, so if you add a ping for a new role here,
-        also add that role to the MEE6 sign-up message.
-      </Note>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <input type="text" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="filter traits…" className="w-56" />
-        <label className="flex items-center gap-2 text-xxs lowercase">
-          <input type="checkbox" checked={onlyMapped} onChange={(e) => setOnlyMapped(e.target.checked)} /> only traits with a ping
-        </label>
-        <div className="ml-auto">
-          <button onClick={test} disabled={testing} className="monke-button" title="Re-posts the latest listing as a marked test, using the SAVED settings, without pinging anyone">
+    <div>
+      <PagePin title={title}>
+        <p className="mt-3 max-w-3xl text-xs leading-relaxed text-gray-300">
+          When a listed Monke has one of these traits, the bot pings its role. New roles also need to be added to the MEE6 sign-up message.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <input type="text" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="filter traits…" className="w-56" />
+          <label className="flex items-center gap-2 text-xs lowercase">
+            <input type="checkbox" checked={onlyMapped} onChange={(e) => setOnlyMapped(e.target.checked)} /> only traits with a ping
+          </label>
+          <button onClick={test} disabled={testing} className="monke-button ml-auto" title="Re-posts the latest listing as a marked test, using the SAVED settings, without pinging anyone">
             {testing ? "sending…" : "send test listing"}
           </button>
         </div>
-      </div>
-      {testMsg && <p className="text-xxs">{testMsg}</p>}
+        {testMsg && <p className="mt-3 text-xs">{testMsg}</p>}
+        <div className="control-tabs" aria-label="Trait groups">
+          {groups.map((group) => {
+            const pings = group.values.filter((value) => mapping.get(key(group.trait, value.value))).length;
+            const expanded = open?.trait === group.trait;
+            return (
+              <button
+                key={group.trait}
+                type="button"
+                aria-pressed={expanded}
+                onClick={() => setOpenTrait(expanded ? null : group.trait)}
+              >
+                {group.trait.toLowerCase()}
+                {pings > 0 ? ` ${pings}` : ""}
+              </button>
+            );
+          })}
+        </div>
+      </PagePin>
 
-      {catalog.map((t) => {
-        const values = t.values.filter((v) => {
-          const mapped = !!mapping.get(key(t.trait, v.value));
-          if (onlyMapped && !mapped) return false;
-          return !q || t.trait.toLowerCase().includes(q) || v.value.toLowerCase().includes(q);
-        });
-        if (!values.length) return null;
-        return (
-          <section key={t.trait}>
-            <h3 className="mb-2 text-xs font-bold lowercase">{t.trait}</h3>
-            <div className="border border-gray-200">
-              {values.map((v) => {
-                const roleId = mapping.get(key(t.trait, v.value)) ?? "";
-                const role = roleById.get(roleId);
-                return (
-                  <div key={v.value} className="flex items-center gap-3 border-b border-gray-700 px-3 py-2 text-xxs last:border-0">
-                    <span className="w-40 truncate">{v.value}</span>
-                    <span className="w-28 tabular-nums text-gray-400">{v.count.toLocaleString()} monkes</span>
-                    <span className="h-2.5 w-2.5" style={{ background: role ? roleColor(role.color) : "transparent" }} />
-                    <select value={roleId} onChange={(e) => setRole(t.trait, v.value, e.target.value)} className="ml-auto w-64">
-                      <option value="">no ping</option>
-                      {roleId && !role && <option value={roleId}>unknown role ({roleId})</option>}
-                      {roles.map((r) => (
-                        <option key={r.id} value={r.id}>@{r.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
+      {groups.length === 0 && <p className="mt-4 text-xs text-gray-400">No traits match.</p>}
+      {open && (
+        <div className="mt-4 border border-gray-700">
+          {open.values.map((value) => {
+            const roleId = mapping.get(key(open.trait, value.value)) ?? "";
+            const role = roleById.get(roleId);
+            return (
+              <div key={value.value} className="flex items-center gap-3 border-b border-gray-700 px-3 py-2 text-xs last:border-0">
+                <span className="w-44 truncate">{value.value}</span>
+                <span className="w-28 tabular-nums text-gray-400">{value.count.toLocaleString()} monkes</span>
+                <span className="h-2.5 w-2.5" style={{ background: role ? roleColor(role.color) : "transparent" }} />
+                <select value={roleId} onChange={(e) => setRole(open.trait, value.value, e.target.value)} className="ml-auto w-64">
+                  <option value="">no ping</option>
+                  {roleId && !role && <option value={roleId}>unknown role ({roleId})</option>}
+                  {roles.map((roleOption) => (
+                    <option key={roleOption.id} value={roleOption.id}>@{roleOption.name}</option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

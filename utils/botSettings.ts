@@ -1,10 +1,12 @@
 // Bot settings, editable from the /admin dashboard and read by the bot on
 // every run. Stored as one document in the `bot_settings` collection. Until
-// someone saves from the dashboard, the defaults below apply: trait pings
-// from utils/traits.ts and the cooldown from LISTING_COOLDOWN_HOURS.
+// someone saves from the dashboard, the defaults below apply: the original
+// trait pings and the cooldown from LISTING_COOLDOWN_HOURS.
 
 import type { Db } from "mongodb";
-import traitData from "./traits";
+import { DEFAULT_TRAIT_ROLES, traitCatalog } from "./traits";
+
+export { traitCatalog };
 
 export interface TraitRole {
   trait: string; // e.g. "Fur"
@@ -31,26 +33,12 @@ function envCooldownHours(): number {
 }
 
 export function defaultSettings(): BotSettings {
-  const traitRoles: TraitRole[] = [];
-  for (const t of traitData.items) {
-    for (const v of t.values) {
-      if (v.role) traitRoles.push({ trait: t.trait_type, value: v.value, roleId: v.role });
-    }
-  }
   return {
-    traitRoles,
+    traitRoles: DEFAULT_TRAIT_ROLES.map((role) => ({ ...role })),
     listingCooldownHours: envCooldownHours(),
     salesPaused: false,
     listingsPaused: false,
   };
-}
-
-// Every trait and value a Monke can have, for the editor
-export function traitCatalog() {
-  return traitData.items.map((t) => ({
-    trait: t.trait_type,
-    values: t.values.map((v) => ({ value: v.value, count: v.count })),
-  }));
 }
 
 export async function getSettings(db: Db): Promise<BotSettings & { isDefault: boolean }> {
