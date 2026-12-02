@@ -7,13 +7,25 @@ export type MonkeSignalView =
   | "signal-campaigns"
   | "signal-costs";
 
+const UNREACHABLE = "Can't reach MonkeSignal.";
+
 async function signalApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/admin/monkesignal/${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
+  let response: Response;
+  try {
+    response = await fetch(`/api/admin/monkesignal/${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...init?.headers },
+    });
+  } catch {
+    throw new Error(UNREACHABLE);
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body || typeof body !== "object") {
+    const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
+      ? body.error
+      : UNREACHABLE;
+    throw new Error(message);
+  }
   return body as T;
 }
 
@@ -73,7 +85,12 @@ function SignalOverview() {
   const [reason, setReason] = useState("Manual Monke Control safety action");
   const load = useCallback(() => {
     setError(null);
-    signalApi<Status>("status").then(setData).catch((value) => setError(value.message));
+    signalApi<Status>("status")
+      .then((result) => {
+        if (!result?.queues || !result.usage) throw new Error(UNREACHABLE);
+        setData(result);
+      })
+      .catch((value) => setError(value.message));
   }, []);
   useEffect(load, [load]);
 
@@ -97,9 +114,9 @@ function SignalOverview() {
         calls SocialData directly.
       </Message>
       {error && <Message tone="bad">{error}</Message>}
-      {!data ? (
+      {!data && !error ? (
         <p className="text-xs">loading MonkeSignal status…</p>
-      ) : (
+      ) : data ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
@@ -142,7 +159,7 @@ function SignalOverview() {
             </div>
           </Box>
         </>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -164,7 +181,10 @@ function SignalActivity() {
   const load = useCallback(() => {
     setError(null);
     signalApi<{ items: SignalEvent[] }>(`activity?status=${status}`)
-      .then((result) => setEvents(result.items))
+      .then((result) => {
+        if (!Array.isArray(result?.items)) throw new Error(UNREACHABLE);
+        setEvents(result.items);
+      })
       .catch((value) => setError(value.message));
   }, [status]);
   useEffect(load, [load]);
@@ -253,7 +273,10 @@ function SignalSettings() {
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     signalApi<{ settings: Settings }>("settings")
-      .then((result) => setSettings(result.settings))
+      .then((result) => {
+        if (!result?.settings) throw new Error(UNREACHABLE);
+        setSettings(result.settings);
+      })
       .catch((value) => setMessage(value.message));
   }, []);
 
@@ -282,7 +305,9 @@ function SignalSettings() {
     }
   };
 
-  if (!settings) return <p className="text-xs">{message ?? "loading MonkeSignal settings…"}</p>;
+  if (!settings) {
+    return message ? <Message tone="bad">{message}</Message> : <p className="text-xs">loading MonkeSignal settings…</p>;
+  }
   const numberField = (
     key: keyof Pick<Settings, "pollMinutes" | "maxPagesPerStreamRun" | "maxProfilesPerDay" | "maxActiveSeeds" | "monthlyBudgetMicroUsd" | "dailyBudgetMicroUsd" | "runBudgetMicroUsd">,
     label: string,
@@ -365,7 +390,10 @@ function SignalCampaigns() {
   });
   const load = useCallback(() => {
     signalApi<{ campaigns: Campaign[] }>("campaigns")
-      .then((result) => setCampaigns(result.campaigns))
+      .then((result) => {
+        if (!Array.isArray(result?.campaigns)) throw new Error(UNREACHABLE);
+        setCampaigns(result.campaigns);
+      })
       .catch((value) => setError(value.message));
   }, []);
   useEffect(load, [load]);
@@ -528,6 +556,9 @@ function SignalCostsJobs() {
       signalApi<{ jobs: any[] }>("jobs"),
     ])
       .then(([usageResult, jobResult]) => {
+        if (!Array.isArray(usageResult?.usage) || !Array.isArray(jobResult?.jobs)) {
+          throw new Error(UNREACHABLE);
+        }
         setUsage(usageResult.usage);
         setJobs(jobResult.jobs);
       })
