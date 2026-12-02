@@ -8,6 +8,7 @@ import {
   MonkeSignalAdminPanel,
   MonkeSignalView,
 } from "../components/admin/MonkeSignalPanels";
+import { CommunityApprovals } from "../components/admin/CommunityApprovals";
 
 // Saga Monkes control panel: the sales bot and the MonkeMerits API.
 // Styled like merits.sagamonkes.com (globals.css .monke / .monke-button).
@@ -45,7 +46,7 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView;
+type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community";
 
 // The side menu: one section per app. A new page is one more line here.
 const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] = [
@@ -53,12 +54,13 @@ const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] =
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
   { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
   { title: "mechamonke", tabs: [{ id: "weekly", label: "weekly post" }, { id: "alerts", label: "alerts" }] },
-  { title: "monkesignal", tabs: [
+  { title: "monkevision / monkesignal", tabs: [
     { id: "signal-overview", label: "overview & health" },
     { id: "signal-activity", label: "activity review" },
     { id: "signal-settings", label: "settings" },
     { id: "signal-campaigns", label: "campaigns" },
     { id: "signal-costs", label: "costs & jobs" },
+    { id: "signal-community", label: "community approvals" },
   ] },
 ];
 const TABS = SECTIONS.flatMap((s) => s.tabs.map((t) => t.id));
@@ -295,7 +297,8 @@ function Dashboard() {
       {tab === "weekly" && <WeeklyPostPanel />}
       {tab === "keys" && <ApiKeysPanel />}
       {tab === "docs" && <ApiDocsPanel />}
-      {tab.startsWith("signal-") && <MonkeSignalAdminPanel view={tab as MonkeSignalView} />}
+      {tab.startsWith("signal-") && tab !== "signal-community" && <MonkeSignalAdminPanel view={tab as MonkeSignalView} />}
+      {tab === "signal-community" && <CommunityApprovals />}
       {tab === "alerts" &&
         (overview ? (
           <div className="max-w-2xl">
