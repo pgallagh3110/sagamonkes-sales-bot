@@ -9,6 +9,7 @@ interface QueueItem {
   requestType: string;
   submittedAt: string;
   revision: number;
+  selfReview?: boolean;
 }
 
 interface QueuePage {
@@ -50,6 +51,7 @@ interface CaseDetail {
   history?: HistoryEntry[];
   communityAssetId: string | null;
   escalated: boolean;
+  selfReview?: boolean;
 }
 
 const ACTIONS = [
@@ -152,6 +154,10 @@ export function CommunityApprovals() {
 
   const decide = async (action: (typeof ACTIONS)[number][0]) => {
     if (!detail) return;
+    if (detail.selfReview) {
+      setError("Your partner must review this");
+      return;
+    }
     if (!reason.trim()) {
       setError("Write a reason before sending a decision.");
       return;
@@ -235,6 +241,7 @@ export function CommunityApprovals() {
                 <button onClick={() => void openCase(item.caseId)} className="w-full border border-gray-700 p-2 text-left text-xxs hover:border-white">
                   <span className="block font-bold">{item.requestType}</span>
                   <span className="block text-gray-400">{new Date(item.submittedAt).toLocaleString()}</span>
+                  {item.selfReview && <span className="mt-1 block font-bold text-amber-300">Your partner must review this</span>}
                 </button>
               </li>
             ))}
@@ -249,6 +256,9 @@ export function CommunityApprovals() {
         {detail && (
           <div className="space-y-4">
             <Box title={`case ${detail.caseId}`}>
+              {detail.selfReview && (
+                <p className="mb-3 border-2 border-amber-300 p-3 text-xs font-bold text-amber-300">Your partner must review this</p>
+              )}
               {detail.state === "approved_pending_registry" && (
                 <p className="mb-3 text-xs font-bold">approved, registering…</p>
               )}
@@ -314,7 +324,7 @@ export function CommunityApprovals() {
               </label>
               <div className="mt-4 flex flex-wrap gap-2">
                 {ACTIONS.map(([action, label]) => (
-                  <button key={action} onClick={() => void decide(action)} className="monke-button">{label}</button>
+                  <button key={action} onClick={() => void decide(action)} className="monke-button" disabled={detail.selfReview}>{label}</button>
                 ))}
                 {detail.communityAssetId && (
                   <button onClick={() => void revoke()} className="monke-button border-red-400 text-red-300">revoke approval</button>

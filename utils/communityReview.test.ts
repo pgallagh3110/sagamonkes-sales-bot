@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REVIEW_CACHE_CONTROL, planCommunityReview, reviewErrorMessage } from "./communityReview.ts";
+import { REVIEW_CACHE_CONTROL, markSelfReview, planCommunityReview, reviewErrorMessage } from "./communityReview.ts";
 
 const base = {
   actorId: "discord-reviewer",
@@ -69,12 +69,21 @@ test("marks the frozen image as a no-store PNG", () => {
   }
 });
 
+test("marks the signed-in reviewer's own application before a decision", () => {
+  const reviewers = "111:999:owner;222:-:owner";
+  const marked = markSelfReview(
+    { applications: [{ caseId: "a", subjectXId: "999" }, { caseId: "b", subjectXId: "1000" }] },
+    "111",
+    reviewers,
+  );
+  assert.equal(marked.applications[0].selfReview, true);
+  assert.equal(marked.applications[1].selfReview, false);
+  assert.equal(markSelfReview({ subjectXId: "999" }, "222", reviewers).selfReview, false);
+});
+
 test("maps reviewer errors into plain words", () => {
   assert.equal(reviewErrorMessage(403, "not_reviewer"), "You are not a community reviewer.");
-  assert.equal(
-    reviewErrorMessage(403, "self_review"),
-    "the other partner must review your own application",
-  );
+  assert.equal(reviewErrorMessage(403, "self_review"), "Your partner must review this");
   assert.equal(reviewErrorMessage(403, "owner_required"), "Only the owner can decide this case.");
   assert.equal(reviewErrorMessage(409, "stale_revision"), "This case changed. Reload it and try again.");
   assert.equal(reviewErrorMessage(403, "something_else"), null);

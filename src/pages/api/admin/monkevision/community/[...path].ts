@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin } from "../../../../../../utils/adminAuth";
-import { REVIEW_CACHE_CONTROL, errorCode, planCommunityReview, reviewErrorMessage } from "../../../../../../utils/communityReview";
+import { REVIEW_CACHE_CONTROL, errorCode, markSelfReview, planCommunityReview, reviewErrorMessage } from "../../../../../../utils/communityReview";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res);
@@ -62,5 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ...(code ? { code } : {}),
     });
   }
-  return res.status(upstream.status).json(body ?? {});
+  return res.status(upstream.status).json(
+    markSelfReview(body ?? {}, admin.discordId, process.env.COMMUNITY_REVIEWERS),
+  );
 }

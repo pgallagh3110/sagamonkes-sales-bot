@@ -95,11 +95,49 @@ export function planCommunityReview(input: ReviewPlanInput): ReviewPlan {
   return { ok: true, url: destination.toString(), method, headers, body, image };
 }
 
+export interface ReviewerLink {
+  actorId: string;
+  xId: string | null;
+}
+
+/** `discordId:xId:role;…`, the same shape MonkeVision stores. An xId of `-` means none. */
+export function parseReviewerLinks(raw: string | undefined): ReviewerLink[] {
+  return (raw ?? "")
+    .split(";")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .flatMap((entry) => {
+      const [actorId, xId, role] = entry.split(":").map((part) => part.trim());
+      if (!actorId || !xId || (role !== "reviewer" && role !== "owner")) return [];
+      return [{ actorId, xId: xId === "-" ? null : xId }];
+    });
+}
+
+export function signedInReviewerOwnsAccount(
+  actorId: string,
+  subjectXId: string,
+  reviewers: string | undefined,
+): boolean {
+  return parseReviewerLinks(reviewers).some((reviewer) => reviewer.actorId === actorId && reviewer.xId === subjectXId);
+}
+
+export function markSelfReview<T>(body: T, actorId: string, reviewers: string | undefined): T {
+  if (!body || typeof body !== "object") return body;
+  if (Array.isArray(body)) return body.map((item) => markSelfReview(item, actorId, reviewers)) as T;
+  const record = body as Record<string, unknown>;
+  const next: Record<string, unknown> = { ...record };
+  if (typeof record.subjectXId === "string") {
+    next.selfReview = signedInReviewerOwnsAccount(actorId, record.subjectXId, reviewers);
+  }
+  if (Array.isArray(record.applications)) {
+    next.applications = record.applications.map((item) => markSelfReview(item, actorId, reviewers));
+  }
+  return next as T;
+}
+
 export function reviewErrorMessage(status: number, code: string | undefined): string | null {
   if (status === 403 && code === "not_reviewer") return "You are not a community reviewer.";
-  if (status === 403 && code === "self_review") {
-    return "the other partner must review your own application";
-  }
+  if (status === 403 && code === "self_review") return "Your partner must review this";
   if (status === 403 && code === "owner_required") return "Only the owner can decide this case.";
   if (status === 409 && code === "stale_revision") return "This case changed. Reload it and try again.";
   return null;
