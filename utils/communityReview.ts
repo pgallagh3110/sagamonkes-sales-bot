@@ -136,11 +136,56 @@ export function markSelfReview<T>(body: T, actorId: string, reviewers: string | 
 }
 
 export function reviewErrorMessage(status: number, code: string | undefined): string | null {
+  if (status >= 500 || code === "unavailable") return "MonkeVision is unavailable. Try again later.";
   if (status === 403 && code === "not_reviewer") return "You are not a community reviewer.";
   if (status === 403 && code === "self_review") return "Your partner must review this";
   if (status === 403 && code === "owner_required") return "Only the owner can decide this case.";
-  if (status === 409 && code === "stale_revision") return "This case changed. Reload it and try again.";
+  if (status === 409 && code === "stale_revision") return "Someone else changed this case; reload";
   return null;
+}
+
+export type ReviewAction =
+  | "approve_custom"
+  | "approve_tribute"
+  | "request_information"
+  | "reject"
+  | "escalate"
+  | "revoke";
+
+export function decisionSuccess(action: ReviewAction, state: string): string {
+  if (action === "revoke" || state === "revoked") return "Revoked. This artwork is no longer recognised.";
+  if (action === "approve_custom" || action === "approve_tribute") {
+    return state === "approved_pending_registry"
+      ? "Approved. This Community Monke is being registered."
+      : "Approved. This Community Monke is now recognised.";
+  }
+  if (action === "reject") return "Rejected. This application will not be recognised.";
+  if (action === "request_information") return "Information requested. The applicant can answer from their status page.";
+  if (action === "escalate") return "Escalated. Only the owner can decide this case.";
+  return `Decision recorded. This case is now ${state.replaceAll("_", " ")}.`;
+}
+
+export function decisionBusyLabel(action: string): string {
+  if (action === "revoke") return "revoking…";
+  if (action === "approve_custom" || action === "approve_tribute") return "approving…";
+  if (action === "reject") return "rejecting…";
+  if (action === "request_information") return "requesting…";
+  if (action === "escalate") return "escalating…";
+  return "sending…";
+}
+
+export function decisionFailure(input: { code?: string; message?: string }): string {
+  if (input.code === "stale_revision") return "Someone else changed this case; reload";
+  if (input.code === "self_review") return "Your partner must review this";
+  if (input.code === "unavailable" || /unavailable/i.test(input.message ?? "")) {
+    return "MonkeVision is unavailable. Try again later.";
+  }
+  return input.message || "The decision could not be sent.";
+}
+
+export function queueAfterDecision<T extends { caseId: string }>(queue: T[], caseId: string, state: string): T[] {
+  if (state === "pending_review") return queue;
+  return queue.filter((item) => item.caseId !== caseId);
 }
 
 export function errorCode(body: unknown): string | undefined {
