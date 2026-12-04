@@ -6,7 +6,7 @@ import {
   type SignalCountReading,
   type StoredSales,
 } from "../../../utils/growthReadings";
-import { Hint, SourceIcon, SOURCE_NAMES, type Source } from "./CrmSource";
+import { StripStat, type Source } from "./CrmSource";
 
 const SHOWN: Record<string, { label: string; source: Source; hint: string }> = {
   saga_sales: { label: "Saga Monke sales recorded", source: "saga", hint: "Every Saga Monke marketplace sale recorded by the sales bot, all time (dates below). Not Bounce shop purchases." },
@@ -21,7 +21,7 @@ function readyNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function StrategyGrowth() {
+export function StrategyGrowth({ title }: { title: string }) {
   const [sales, setSales] = useState<ReadingState<StoredSales>>(PENDING);
   const [merits, setMerits] = useState<ReadingState<MeritsReading>>(PENDING);
   const [signal, setSignal] = useState<ReadingState<SignalCountReading>>(PENDING);
@@ -90,28 +90,28 @@ export function StrategyGrowth() {
 
   return (
     <section aria-label="Strategy growth">
-      <div className="grid gap-2 md:grid-cols-3">
-        {measured.map((card) => {
-          const shown = SHOWN[card.key];
-          return (
-            <article key={card.key} className="border border-white/15 px-2.5 py-1.5">
-              <Hint text={<><span className="block text-gray-400">{SOURCE_NAMES[shown.source]}</span>{shown.hint}</>} className="w-full">
-                <p className="flex w-full min-w-0 items-center gap-1.5 text-xxs text-gray-300">
-                  <SourceIcon source={shown.source} />
-                  <span className="truncate">{shown.label}</span>
-                  <span className="ml-auto text-gray-500">ⓘ</span>
-                </p>
-              </Hint>
-              <p className={`text-base font-semibold ${card.measured ? "text-white" : "text-amber-300"}`}>{card.valueLabel}</p>
-              <p className="text-xxs text-gray-500">{card.coverage}</p>
-            </article>
-          );
-        })}
+      <div className="control-pin">
+        <h2>{title}</h2>
+        <div className="control-stats cols-3">
+          {measured.map((card) => {
+            const shown = SHOWN[card.key];
+            return (
+              <StripStat
+                key={card.key}
+                label={shown.label}
+                source={shown.source}
+                hint={shown.hint}
+                value={card.valueLabel}
+                detail={card.coverage}
+              />
+            );
+          })}
+        </div>
       </div>
       {notYet.length > 0 && (
-        <details className="mt-2 border border-white/15 p-2 text-xxs">
-          <summary className="cursor-pointer text-gray-400">{notYet.length} more measures planned, not connected yet</summary>
-          <ul className="mt-1 grid gap-x-4 gap-y-0.5 md:grid-cols-2">
+        <details className="mt-4 border-2 border-white bg-monke-bg p-3 text-xxs">
+          <summary className="cursor-pointer text-xs font-bold lowercase text-gray-300">{notYet.length} more measures planned, not connected yet</summary>
+          <ul className="mt-2 grid gap-x-4 gap-y-0.5 md:grid-cols-2">
             {notYet.map((card) => (
               <li key={card.key} className="text-gray-500"><span className="text-gray-300">{card.name}</span>: {card.definition}</li>
             ))}

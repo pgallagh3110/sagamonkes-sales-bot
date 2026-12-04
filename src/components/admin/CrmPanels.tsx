@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Audience, BounceFunnelRow } from "../../../utils/crmAudiences";
 import { HOLDER_ROLE_ID_DEFAULT, type DiscordChannelChoice, type DiscordCountMode, type DiscordWeekTotal } from "../../../utils/crmSources";
 import { visibleItems, type InboxItem } from "../../../utils/crmInbox";
-import { Hint, SourceIcon, SOURCE_NAMES, type Source } from "./CrmSource";
+import { CrmPanel, Hint, SourceIcon, StripStat, SOURCE_NAMES, type Source } from "./CrmSource";
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -50,24 +50,6 @@ function deltaClass(delta: string): string {
   return "text-gray-500";
 }
 
-export function StatTile({ label, value, delta, hint, source }: { label: string; value: string; delta: string; hint: string; source: Source }) {
-  return (
-    <article className="border border-white/15 px-2.5 py-1.5">
-      <Hint text={<><span className="block text-gray-400">{SOURCE_NAMES[source]}</span>{hint}</>} className="w-full">
-        <p className="flex w-full min-w-0 items-center gap-1.5 text-xxs text-gray-300">
-          <SourceIcon source={source} />
-          <span className="truncate">{label}</span>
-          <span className="ml-auto text-gray-500">ⓘ</span>
-        </p>
-      </Hint>
-      <p className="flex items-baseline gap-2">
-        <span className="text-base font-semibold text-white">{value}</span>
-        <span className={`text-xxs ${deltaClass(delta)}`}>{delta === "-" ? "" : `${delta} vs last wk`}</span>
-      </p>
-    </article>
-  );
-}
-
 const BOUNCE_COLUMNS: { key: keyof BounceFunnelRow; label: string; hint: string; none: string }[] = [
   { key: "newDevices", label: "installs", hint: "App installs seen for the first time, with or without a wallet.", none: "no data" },
   { key: "newWalletPlayers", label: "new", hint: "Wallets whose first wallet-connected game was this week.", none: "no data" },
@@ -92,9 +74,10 @@ export function BounceBoard({
   const [showAll, setShowAll] = useState(false);
   const rows = showAll ? funnel.slice(0, 26) : funnel.slice(0, 8);
   return (
-    <section className="border border-white/15 p-2">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="flex items-center gap-1.5 text-xs font-semibold lowercase"><SourceIcon source="bounce" />bounce weekly</h3>
+    <CrmPanel
+      title="bounce weekly"
+      icon="bounce"
+      right={
         <div className="flex items-center gap-3 text-xxs">
           <details className="relative">
             <summary className="cursor-pointer list-none text-gray-400 hover:text-white">ⓘ about</summary>
@@ -110,11 +93,12 @@ export function BounceBoard({
             </button>
           )}
         </div>
-      </div>
+      }
+    >
       {state !== "live" ? (
         <p className="mt-2 text-xxs text-gray-400">{state === "waiting" ? "waiting for source" : "unavailable"}</p>
       ) : (
-        <div className={showAll ? "mt-1 max-h-[22rem] overflow-y-auto" : "mt-1"}>
+        <div className={showAll ? "max-h-[22rem] overflow-y-auto" : ""}>
           <table className="w-full table-fixed text-xxs">
             <thead className="sticky top-0 bg-monke-bg text-gray-400">
               <tr>
@@ -145,7 +129,7 @@ export function BounceBoard({
           </p>
         </div>
       )}
-    </section>
+    </CrmPanel>
   );
 }
 
@@ -200,7 +184,7 @@ export function AudienceBoard({
   if (other.length) grouped.push({ title: "other", rows: other });
 
   return (
-    <section className="border border-white/15 p-2">
+    <CrmPanel title="audiences">
       <table className="w-full table-fixed text-xxs">
         <thead className="text-gray-400">
           <tr>
@@ -212,7 +196,7 @@ export function AudienceBoard({
         </thead>
         {grouped.filter((group) => group.rows.length > 0).map((group) => (
           <tbody key={group.title}>
-            <tr><td colSpan={4} className="pt-1.5 pb-0.5 text-[0.55rem] uppercase tracking-wide text-gray-500">{group.title}</td></tr>
+            <tr><td colSpan={4} className="pt-1.5 pb-0 text-xms lowercase text-monke-green/70">{group.title}</td></tr>
             {group.rows.map((audience) => {
               const waiting = audience.availability === "waiting" || (audience.count === null && audience.unknownLabel === "unknown");
               const linked = linkedLabel(audience);
@@ -220,23 +204,23 @@ export function AudienceBoard({
               const shown = AUDIENCE_DISPLAY[audience.id] ?? { name: audience.name, source: "bounce" as Source, hint: audienceMeta(audience) };
               return (
                 <tr key={audience.id} className="border-t border-white/10">
-                  <td className="py-[3px] text-gray-200">
+                  <td className="py-[2px] text-gray-200">
                     <Hint text={<><span className="block text-gray-400">{SOURCE_NAMES[shown.source]} · {audience.period}</span>{shown.hint}</>}>
                       <span className="flex min-w-0 items-center gap-1.5"><SourceIcon source={shown.source} /><span className="truncate">{shown.name}</span></span>
                     </Hint>
                   </td>
-                  <td className="py-[3px] text-right tabular-nums text-white">
+                  <td className="py-[2px] text-right tabular-nums text-white">
                     {waiting ? <span className="text-gray-600" title="waiting for source">–</span> : <span title={audience.count === null ? audience.unknownLabel : undefined}>{audience.count === null ? "–" : audience.count}</span>}
                   </td>
-                  <td className={`py-[3px] text-right ${deltaClass(delta)}`}>{delta === "-" ? "" : delta}</td>
-                  <td className="py-[3px] text-right text-gray-400" title={linked.title}>{waiting ? "" : linked.text}</td>
+                  <td className={`py-[2px] text-right ${deltaClass(delta)}`}>{delta === "-" ? "" : delta}</td>
+                  <td className="py-[2px] text-right text-gray-400" title={linked.title}>{waiting ? "" : linked.text}</td>
                 </tr>
               );
             })}
           </tbody>
         ))}
       </table>
-    </section>
+    </CrmPanel>
   );
 }
 
@@ -248,10 +232,10 @@ function CompactInboxRows({
   onChange?: (key: string, patch: { status?: string; assignee?: string; snoozeDays?: number }) => void;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div>
       {items.map((item) => (
-        <article key={item.key} className="grid gap-2 border border-white/15 p-1.5 text-xxs lg:grid-cols-[0.7fr_1fr_1fr_auto] lg:items-center">
-          <p className="truncate text-gray-400" title={item.type}>{item.type}</p>
+        <article key={item.key} className="grid gap-2 border-t border-white/10 py-1.5 text-xxs first:border-t-0 lg:grid-cols-[0.7fr_1fr_1fr_auto] lg:items-center">
+          <p className="truncate text-gray-400" title={item.type}>{item.type.replace(/_on_x$/, " on X").replace(/_/g, " ")}</p>
           <p className="truncate text-gray-300" title={item.who}>{item.who}</p>
           <p className="truncate text-gray-200" title={item.action}>{item.action}</p>
           <div className="flex items-center gap-1.5 lg:justify-end">
@@ -288,14 +272,14 @@ export function InboxBoard({
   return (
     <div className="space-y-3">
       {waiting.map((note) => (
-        <p key={note} className="border border-amber-300/40 p-2 text-xxs text-amber-300">{note}</p>
+        <p key={note} className="border-2 border-amber-300 px-3 py-2 text-xxs text-amber-300">{note}</p>
       ))}
       {items.length === 0 ? <p className="text-xxs text-gray-400">Nothing to do.</p> : <CompactInboxRows items={items} onChange={onChange} />}
     </div>
   );
 }
 
-export function CrmAudiences() {
+export function CrmAudiences({ title }: { title: string }) {
   const [audiences, setAudiences] = useState<Audience[] | null>(null);
   const [history, setHistory] = useState<DiscordWeekTotal[] | null>(null);
   const [mode, setMode] = useState<DiscordCountMode>("except");
@@ -421,21 +405,31 @@ export function CrmAudiences() {
 
   return (
     <section aria-label="CRM audiences">
-      {error && <p className="mb-2 text-xxs text-red-300">{error}</p>}
-
-      <div className="grid grid-cols-3 gap-2 xl:grid-cols-6">
-        {tiles.map((tile) => (
-          <StatTile key={tile.label} label={tile.label} hint={tile.hint} source={tile.source} value={tile.value === null ? "–" : String(tile.value)} delta={tile.delta} />
-        ))}
+      <div className="control-pin">
+        <h2>{title}</h2>
+        <div className="control-stats cols-6">
+          {tiles.map((tile) => (
+            <StripStat
+              key={tile.label}
+              label={tile.label}
+              hint={tile.hint}
+              source={tile.source}
+              value={tile.value === null ? "–" : String(tile.value)}
+              detail={tile.delta === "-" ? "" : `${tile.delta} vs last week`}
+              detailClass={deltaClass(tile.delta)}
+            />
+          ))}
+        </div>
       </div>
+      {error && <p className="mt-3 border-2 border-red-400 px-3 py-2 text-xxs text-red-400">{error}</p>}
 
-      <div className="mt-2 grid gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
+      <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-2">
           <BounceBoard state={bounce.state} coverage={bounce.coverage} sessionsSince={bounce.sessionsSince ?? null} funnel={bounce.funnel} />
 
-          <details className="border border-white/15 p-2">
+          <details className="border-2 border-white bg-monke-bg p-3">
             <summary className="flex cursor-pointer items-center justify-between text-xxs">
-              <span className="flex items-center gap-1.5 text-xs font-semibold lowercase"><SourceIcon source="discord" />discord counting</span>
+              <span className="flex items-center gap-1.5 text-xs font-bold lowercase"><SourceIcon source="discord" />discord counting</span>
               <span className={savedMode ? "text-monke-green" : "text-amber-300"}>{savedMode ? "on" : "off"} · settings</span>
             </summary>
             <div className="mt-2 grid gap-3 text-xxs md:grid-cols-2">
@@ -496,7 +490,7 @@ export function CrmAudiences() {
   );
 }
 
-export function CrmInbox() {
+export function CrmInbox({ title }: { title: string }) {
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [waiting, setWaiting] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -535,18 +529,19 @@ export function CrmInbox() {
 
   return (
     <section aria-label="Weekly action inbox">
-      {error && <p className="mb-2 text-xxs text-red-300">{error}</p>}
+      <div className="control-pin"><h2>{title}</h2></div>
+      {error && <p className="mt-3 border-2 border-red-400 px-3 py-2 text-xxs text-red-400">{error}</p>}
 
-      <div className="flex items-center gap-2 text-xxs">
-        <button type="button" className={`monke-button ${tab === "todo" ? "monke-button-active" : ""}`} onClick={() => setTab("todo")}>to do ({listed.toDo.length})</button>
-        <button type="button" className={`monke-button ${tab === "snoozed" ? "monke-button-active" : ""}`} onClick={() => setTab("snoozed")}>snoozed ({listed.snoozed.length})</button>
-        <button type="button" className={`monke-button ${tab === "done" ? "monke-button-active" : ""}`} onClick={() => setTab("done")}>done ({listed.done.length})</button>
-        <span className="ml-auto text-gray-500">rebuilt daily from stored data · up to 12 shown</span>
+      <div className="control-tabs items-center" aria-label="Inbox views">
+        <button type="button" aria-pressed={tab === "todo"} onClick={() => setTab("todo")}>to do ({listed.toDo.length})</button>
+        <button type="button" aria-pressed={tab === "snoozed"} onClick={() => setTab("snoozed")}>snoozed ({listed.snoozed.length})</button>
+        <button type="button" aria-pressed={tab === "done"} onClick={() => setTab("done")}>done ({listed.done.length})</button>
+        <span className="ml-auto text-xxs text-gray-500">rebuilt daily from stored data · up to 12 shown</span>
       </div>
 
-      <div className="mt-3">
+      <CrmPanel>
         <InboxBoard items={rows} waiting={waiting} onChange={onChange} />
-      </div>
+      </CrmPanel>
     </section>
   );
 }

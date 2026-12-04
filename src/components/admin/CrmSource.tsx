@@ -64,10 +64,42 @@ export function Hint({ text, children, align = "left", className = "" }: { text:
       {children}
       <span
         role="tooltip"
-        className={`pointer-events-none absolute top-full z-30 mt-1 hidden w-72 whitespace-normal border border-white/25 bg-[#121212] p-2 text-left text-xxs font-normal normal-case leading-relaxed tracking-normal text-gray-200 shadow-lg group-hover:block group-focus:block ${align === "right" ? "right-0" : "left-0"}`}
+        className={`pointer-events-none absolute top-full z-30 mt-1 hidden w-72 whitespace-normal border border-[rgba(121,255,211,0.28)] bg-[#090d0c] p-2 text-left text-xxs font-normal normal-case leading-relaxed tracking-normal text-gray-200 shadow-lg group-hover:block group-focus:block ${align === "right" ? "right-0" : "left-0"}`}
       >
         {text}
       </span>
     </span>
+  );
+}
+
+/** Same panel as the rest of Monke Control: thin mint outline, pixel-font lowercase heading. */
+export function CrmPanel({ title, icon, right, children, className = "" }: { title?: string; icon?: Source; right?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={`border-2 border-white bg-monke-bg p-3 ${className}`}>
+      {(title || right) && (
+        <div className="mb-2 flex items-center justify-between gap-3">
+          {title && <h3 className="flex items-center gap-1.5 text-xs font-bold lowercase">{icon && <SourceIcon source={icon} />}{title}</h3>}
+          {right}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** One cell of the pinned stat strip (control-stats), matching the other sections' stats, plus source and hover. */
+export function StripStat({ label, value, source, hint, detail, detailClass = "text-gray-500" }: { label: string; value: string; source: Source; hint: ReactNode; detail?: string; detailClass?: string }) {
+  return (
+    <div className="p-3">
+      <Hint text={<><span className="block text-gray-400">{SOURCE_NAMES[source]}</span>{hint}</>} className="w-full">
+        <span className="flex w-full min-w-0 items-center gap-1.5 text-xxs lowercase text-gray-400">
+          <SourceIcon source={source} />
+          <span className="truncate">{label}</span>
+          <span className="ml-auto text-gray-600">ⓘ</span>
+        </span>
+      </Hint>
+      <div className="mt-2 text-base font-bold text-white">{value}</div>
+      {detail !== undefined && <div className={`mt-1 truncate text-xxs ${detailClass}`}>{detail || " "}</div>}
+    </div>
   );
 }
