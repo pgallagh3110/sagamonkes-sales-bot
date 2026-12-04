@@ -14,6 +14,8 @@ const STATIC_ROUTES: Record<string, AllowedRoute> = {
   status: { methods: ["GET"], controlMethods: [], query: [] },
   settings: { methods: ["GET", "PUT"], controlMethods: ["PUT"], query: [] },
   usage: { methods: ["GET"], controlMethods: [], query: ["period"] },
+  "alerts/test": { methods: ["POST"], controlMethods: ["POST"], query: [] },
+  "crm/advocates": { methods: ["GET"], controlMethods: [], query: [] },
   activity: { methods: ["GET"], controlMethods: [], query: ["status", "cursor"] },
   jobs: { methods: ["GET", "POST"], controlMethods: ["POST"], query: ["cursor"] },
   "jobs/preview": { methods: ["POST"], controlMethods: ["POST"], query: [] },
