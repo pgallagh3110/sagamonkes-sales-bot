@@ -33,6 +33,10 @@ function statDelta(current: number | null, previous: number | null): string {
   return `${delta > 0 ? "+" : ""}${delta}`;
 }
 
+function audienceMeta(audience: Audience): string {
+  return `Definition: ${audience.rule}\nPeriod: ${audience.period}\nVersion: ${audience.ruleVersion}\nSource: ${audience.coverage}`;
+}
+
 function weekLabel(weekStart: string, partial: boolean): string {
   return partial ? `${weekStart} (partial)` : weekStart;
 }
@@ -44,37 +48,12 @@ function bounceCell(value: number | null, reason: "no data" | "not yet"): JSX.El
   return <span>{value}</span>;
 }
 
-function miniLine(rows: BounceFunnelRow[]): JSX.Element {
-  const points = [...rows].reverse();
-  const values = points.flatMap((row) => [row.activeWalletPlayers, row.returningWalletPlayers]).filter((value): value is number => value !== null);
-  const max = Math.max(1, ...values);
-  const width = 280;
-  const height = 64;
-  const step = points.length > 1 ? width / (points.length - 1) : width;
-  const line = (pick: (row: BounceFunnelRow) => number | null) => points
-    .map((row, index) => {
-      const value = pick(row);
-      if (value === null) return null;
-      const x = index * step;
-      const y = height - (value / max) * (height - 8) - 4;
-      return `${x},${y}`;
-    })
-    .filter((point): point is string => point !== null)
-    .join(" ");
-  return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-16 w-full border border-white/10 bg-black/20" role="img" aria-label="active versus returning players">
-      <polyline fill="none" stroke="#22c55e" strokeWidth="2" points={line((row) => row.activeWalletPlayers)} />
-      <polyline fill="none" stroke="#60a5fa" strokeWidth="2" points={line((row) => row.returningWalletPlayers)} />
-    </svg>
-  );
-}
-
 function StatTile({ label, value, delta }: { label: string; value: string; delta: string }) {
   return (
-    <article className="border border-white/15 p-3">
+    <article className="border border-white/15 p-2">
       <p className="text-xxs text-gray-400">{label}</p>
-      <p className="mt-1 text-lg font-semibold text-white">{value}</p>
-      <p className="text-xxs text-gray-500">vs last week {delta}</p>
+      <p className="mt-0.5 text-base font-semibold text-white">{value}</p>
+      <p className="text-xms text-gray-500">vs last week {delta}</p>
     </article>
   );
 }
@@ -93,14 +72,14 @@ export function BounceBoard({
   const [showAll, setShowAll] = useState(false);
   const rows = showAll ? funnel.slice(0, 26) : funnel.slice(0, 8);
   return (
-    <section className="border border-white/15 p-3">
+    <section className="border border-white/15 p-2.5">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-xs font-semibold lowercase">bounce weekly</h3>
         <button type="button" className="text-xxs text-gray-300 underline" onClick={() => setShowAll((value) => !value)}>
           {showAll ? "show 8 weeks" : "show 26 weeks"}
         </button>
       </div>
-      <div className="mt-2 overflow-x-auto">
+      <div className="mt-1.5 overflow-x-auto">
         <table className="w-full min-w-[760px] text-xxs">
           <thead className="text-gray-400">
             <tr>
@@ -136,12 +115,7 @@ export function BounceBoard({
           </tbody>
         </table>
       </div>
-      <div className="mt-3">
-        <p className="mb-1 text-xxs text-gray-400">active vs returning</p>
-        {miniLine(rows)}
-        <p className="mt-1 text-xxs text-gray-500">green = active, blue = returning</p>
-      </div>
-      <details className="mt-3">
+      <details className="mt-2">
         <summary className="cursor-pointer text-xxs text-gray-300">ⓘ about these numbers</summary>
         <div className="mt-2 space-y-1 text-xxs text-gray-400">
           {state === "waiting" && <p>waiting for source</p>}
@@ -153,25 +127,46 @@ export function BounceBoard({
   );
 }
 
-function AudienceCard({ audience }: { audience: Audience }) {
+export function AudienceBoard({
+  audiences,
+  deltas,
+}: {
+  audiences: Audience[];
+  deltas?: Record<string, string>;
+}) {
   return (
-    <article className="border border-white/15 p-3">
-      <p className="text-xxs text-gray-400">{audience.name}</p>
-      <p className={`mt-1 text-lg font-semibold ${audience.count === null ? "text-amber-300" : "text-white"}`}>{countLabel(audience)}</p>
-      <p className="mt-1 text-xxs text-gray-300">{audience.rule}</p>
-      <p className="mt-1 text-xxs text-gray-500">{audience.period}</p>
-      {audience.unknownLabel !== "not yet" && audience.unknownLabel !== "unavailable" && <p className="mt-1 text-xxs text-gray-500">unlinked: {audience.unknownLabel}</p>}
-      <p className="mt-1 text-xxs text-gray-600">{audience.ruleVersion} · {audience.coverage}</p>
-    </article>
-  );
-}
-
-export function AudienceBoard({ audiences }: { audiences: Audience[] }) {
-  return (
-    <div className="grid gap-3 md:grid-cols-2">
-      {audiences.map((audience) => (
-        <AudienceCard key={audience.id} audience={audience} />
-      ))}
+    <div className="overflow-x-auto border border-white/15">
+      <table className="w-full min-w-[560px] text-xxs">
+        <thead className="bg-white/5 text-gray-400">
+          <tr>
+            <th className="px-2 py-1 text-left">audience</th>
+            <th className="px-2 py-1 text-right">count</th>
+            <th className="px-2 py-1 text-right">change vs last period</th>
+            <th className="px-2 py-1 text-right">unlinked</th>
+          </tr>
+        </thead>
+        <tbody>
+          {audiences.map((audience) => {
+            const waiting = audience.availability === "waiting" || (audience.count === null && audience.unknownLabel === "unknown");
+            const count = waiting
+              ? <span className="text-gray-500" title="waiting for source">-</span>
+              : countLabel(audience);
+            const unlinked = waiting
+              ? <span className="text-gray-500" title="waiting for source">-</span>
+              : audience.unknownLabel;
+            return (
+              <tr key={audience.id} className="border-t border-white/10">
+                <td className="px-2 py-1.5 text-gray-200">
+                  <span className="cursor-help underline decoration-dotted underline-offset-2" title={audienceMeta(audience)}>{audience.name}</span>
+                </td>
+                <td className={`px-2 py-1.5 text-right ${typeof count === "string" ? "text-white" : ""}`}>{count}</td>
+                <td className="px-2 py-1.5 text-right text-gray-300">{deltas?.[audience.id] ?? "-"}</td>
+                <td className="px-2 py-1.5 text-right text-gray-400">{unlinked}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -184,31 +179,28 @@ function CompactInboxRows({
   onChange?: (key: string, patch: { status?: string; assignee?: string; snoozeDays?: number }) => void;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {items.map((item) => (
-        <article key={item.key} className="grid gap-2 border border-white/15 p-2 text-xxs lg:grid-cols-[1.5fr_1fr_1fr_auto] lg:items-center">
-          <div>
-            <p className="font-semibold text-white">{item.what}</p>
-            <p className="text-gray-300">{item.who}</p>
-            <p className="text-gray-500">{item.why}</p>
-          </div>
-          <p className="text-gray-300">{item.action}</p>
-          <div className="flex items-center gap-2">
+        <article key={item.key} className="grid gap-2 border border-white/15 p-1.5 text-xxs lg:grid-cols-[0.7fr_1fr_1fr_auto] lg:items-center">
+          <p className="truncate text-gray-400" title={item.type}>{item.type}</p>
+          <p className="truncate text-gray-300" title={item.who}>{item.who}</p>
+          <p className="truncate text-gray-200" title={item.action}>{item.action}</p>
+          <div className="flex items-center gap-1.5 lg:justify-end">
             {item.link ? <a className="underline" href={item.link} target="_blank" rel="noreferrer">open</a> : <span className="text-gray-500">no link</span>}
             <input
-              className="w-full border border-white/20 bg-transparent px-2 py-1 text-white"
+              className="w-24 border border-white/20 bg-transparent px-1.5 py-0.5 text-white"
               defaultValue={item.assignee}
               onBlur={(event) => onChange?.(item.key, { assignee: event.target.value })}
               placeholder="assignee"
             />
+            {onChange && (
+              <>
+                <button type="button" className="monke-button" onClick={() => onChange(item.key, { status: "done" })}>done</button>
+                <button type="button" className="monke-button" onClick={() => onChange(item.key, { status: "skipped" })}>skip</button>
+                <button type="button" className="monke-button" onClick={() => onChange(item.key, { snoozeDays: 7 })}>snooze</button>
+              </>
+            )}
           </div>
-          {onChange && (
-            <div className="flex flex-wrap gap-1 lg:justify-end">
-              <button type="button" className="monke-button" onClick={() => onChange(item.key, { status: "done" })}>done</button>
-              <button type="button" className="monke-button" onClick={() => onChange(item.key, { status: "skipped" })}>skip</button>
-              <button type="button" className="monke-button" onClick={() => onChange(item.key, { snoozeDays: 7 })}>snooze</button>
-            </div>
-          )}
         </article>
       ))}
     </div>
@@ -296,11 +288,6 @@ export function CrmAudiences() {
       delta: statDelta(nowWeek?.buyers ?? null, previousWeek?.buyers ?? null),
     },
     {
-      label: "first-time buyers",
-      value: nowWeek?.firstTimeBuyers ?? null,
-      delta: statDelta(nowWeek?.firstTimeBuyers ?? null, previousWeek?.firstTimeBuyers ?? null),
-    },
-    {
       label: "discord holder contributors",
       value: byId.get("discord_contributors")?.count ?? null,
       delta: "-",
@@ -309,6 +296,11 @@ export function CrmAudiences() {
       label: "x advocates",
       value: byId.get("advocates")?.count ?? null,
       delta: "-",
+    },
+    {
+      label: "first-time Saga buyers",
+      value: nowWeek?.firstTimeBuyers ?? null,
+      delta: statDelta(nowWeek?.firstTimeBuyers ?? null, previousWeek?.firstTimeBuyers ?? null),
     },
   ];
 
@@ -338,25 +330,34 @@ export function CrmAudiences() {
     setPicked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   };
 
-  const rightSide = (audiences ?? []).filter((audience) => ["advocates", "returning_advocates", "approved_community", "holder_and_advocate"].includes(audience.id));
-  const leftSide = (audiences ?? []).filter((audience) => !rightSide.find((item) => item.id === audience.id));
+  const tableRows = audiences ?? [];
+  const audienceDeltas: Record<string, string> = {};
+  if (history && history.length > 1) {
+    audienceDeltas.discord_contributors = statDelta(history[0]?.contributors ?? null, history[1]?.contributors ?? null);
+    audienceDeltas.returning_contributors = statDelta(history[0]?.returning ?? null, history[1]?.returning ?? null);
+  }
 
   return (
     <section aria-label="CRM audiences">
       <p className="max-w-2xl text-sm text-gray-400">audiences</p>
       {error && <p className="mt-2 text-xxs text-red-300">{error}</p>}
 
-      <div className="mt-3 grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mt-2 grid gap-2 md:grid-cols-3 xl:grid-cols-6">
         {tiles.map((tile) => (
           <StatTile key={tile.label} label={tile.label} value={tile.value === null ? "-" : String(tile.value)} delta={tile.delta} />
         ))}
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <div className="space-y-4">
+      <div className="mt-3 grid gap-3 xl:grid-cols-2 xl:items-start">
+        <div>
           <BounceBoard state={bounce.state} coverage={bounce.coverage} sessionsSince={bounce.sessionsSince ?? null} funnel={bounce.funnel} />
+        </div>
+        <div>
+          {tableRows.length > 0 ? <AudienceBoard audiences={tableRows} deltas={audienceDeltas} /> : <p className="text-xxs text-gray-400">loading audiences…</p>}
+        </div>
+      </div>
 
-          <details className="border border-white/15 p-3" open={false}>
+      <details className="mt-3 border border-white/15 p-2.5" open={false}>
             <summary className="cursor-pointer text-xs lowercase">settings</summary>
             <p className="mt-2 text-xxs text-gray-500">
               {savedMode ? "discord counting is on" : "recording is off until you save a mode"}. threads, bots and webhooks are ignored.
@@ -396,22 +397,14 @@ export function CrmAudiences() {
             {choices && choices.length === 0 && <p className="mt-2 text-xxs text-gray-500">channel names are waiting for Mechamonke</p>}
             <button type="button" className="monke-button mt-2" onClick={saveChannels}>save mode</button>
             {saved && <p className="mt-2 text-xxs text-gray-300">{saved}</p>}
-            {history && history.length > 0 && (
-              <div className="mt-2 border-t border-white/10 pt-2 text-xxs text-gray-300">
-                {history.slice(0, 6).map((week) => (
-                  <p key={week.week}>{week.week}: {week.contributors} contributors, {week.returning} returning, {week.messages} messages</p>
-                ))}
-              </div>
-            )}
-          </details>
-
-          {leftSide.length > 0 && <AudienceBoard audiences={leftSide} />}
-        </div>
-
-        <div>
-          {rightSide.length > 0 ? <AudienceBoard audiences={rightSide} /> : <p className="text-xxs text-gray-400">loading audiences…</p>}
-        </div>
-      </div>
+        {history && history.length > 0 && (
+          <div className="mt-2 border-t border-white/10 pt-2 text-xxs text-gray-300">
+            {history.slice(0, 6).map((week) => (
+              <p key={week.week}>{week.week}: {week.contributors} contributors, {week.returning} returning, {week.messages} messages</p>
+            ))}
+          </div>
+        )}
+      </details>
     </section>
   );
 }
