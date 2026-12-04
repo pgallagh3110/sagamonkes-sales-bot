@@ -328,7 +328,7 @@ export function CrmAudiences({ title }: { title: string }) {
   const nowWeek = bounce.funnel[0] ?? null;
   const previousWeek = bounce.funnel[1] ?? null;
   const latest = nowWeek ? `Week starting ${nowWeek.weekStart} (Monday, UTC)${nowWeek.partial ? ", so far" : ""}. ` : "";
-  const tiles: { label: string; source: Source; hint: string; value: number | null; delta: string }[] = [
+  const tiles: { label: string; source: Source; hint: string; value: number | null; delta: string; note?: string }[] = [
     {
       label: "players this week",
       source: "bounce",
@@ -360,9 +360,10 @@ export function CrmAudiences({ title }: { title: string }) {
     {
       label: "holders chatting",
       source: "discord",
-      hint: "Holders (monke role) who posted at least once in a counted Discord channel this week. Message text is never stored.",
+      hint: "Big number: holders (monke role) who posted at least once in a counted Discord channel this week. Underneath: all their counted messages this week, so each new message moves it by one. Message text is never stored.",
       value: byId.get("discord_contributors")?.count ?? null,
       delta: "-",
+      note: savedMode && discordMessages !== null ? `${discordMessages} message${discordMessages === 1 ? "" : "s"} this week` : undefined,
     },
     {
       label: "X advocates",
@@ -418,8 +419,8 @@ export function CrmAudiences({ title }: { title: string }) {
               hint={tile.hint}
               source={tile.source}
               value={tile.value === null ? "–" : String(tile.value)}
-              detail={tile.delta === "-" ? "" : `${tile.delta} vs last week`}
-              detailClass={deltaClass(tile.delta)}
+              detail={tile.note ?? (tile.delta === "-" ? "" : `${tile.delta} vs last week`)}
+              detailClass={tile.note ? "text-gray-300" : deltaClass(tile.delta)}
             />
           ))}
         </div>
@@ -434,11 +435,6 @@ export function CrmAudiences({ title }: { title: string }) {
             <summary className="flex cursor-pointer items-center justify-between text-xxs">
               <span className="flex items-center gap-1.5 text-xs font-bold lowercase"><SourceIcon source="discord" />discord counting</span>
               <span className="flex items-center gap-2">
-                {savedMode && discordMessages !== null && (
-                  <Hint align="right" text="Holder messages counted so far this week (Monday–Sunday UTC), all holders together. Goes up by one for every counted message, so it's the quickest way to test counting.">
-                    <span className="text-gray-300">{discordMessages} messages this week</span>
-                  </Hint>
-                )}
                 <span className={savedMode ? "text-monke-green" : "text-amber-300"}>{savedMode ? "on" : "off"} · settings</span>
               </span>
             </summary>
