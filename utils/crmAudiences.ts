@@ -471,22 +471,28 @@ export function studioAudiences(input: {
 
 export function discordAudiences(input: {
   enabled: boolean;
+  mode?: "except" | "only" | null;
   current: string[] | null;
   previous: string[] | null;
   now: Date;
+  waitingCoverage?: string;
 }): Audience[] {
   const period = periodWindow(input.now);
+  const waiting = input.waitingCoverage ?? "off until a mode is saved";
+  const contributorRule = input.mode === "only"
+    ? "A message in a chosen public channel this week. Counts only."
+    : "A message in a public channel this week, except channels left out. Counts only.";
   if (!input.enabled) {
     return [
       audience({
         id: "discord_contributors",
         name: "Discord contributors",
-        rule: "A message in an owner-chosen public channel this week. Counts only.",
+        rule: contributorRule,
         period: period.label,
         count: null,
         unknownCount: null,
         availability: "waiting",
-        coverage: "off until channels are chosen",
+        coverage: waiting,
       }),
       audience({
         id: "returning_contributors",
@@ -496,7 +502,7 @@ export function discordAudiences(input: {
         count: null,
         unknownCount: null,
         availability: "waiting",
-        coverage: "off until channels are chosen",
+        coverage: waiting,
       }),
     ];
   }
@@ -505,7 +511,7 @@ export function discordAudiences(input: {
       audience({
         id: "discord_contributors",
         name: "Discord contributors",
-        rule: "A message in an owner-chosen public channel this week. Counts only.",
+        rule: contributorRule,
         period: period.label,
         count: null,
         unknownCount: null,
@@ -530,7 +536,7 @@ export function discordAudiences(input: {
     audience({
       id: "discord_contributors",
       name: "Discord contributors",
-      rule: "A message in an owner-chosen public channel this week. Counts only.",
+      rule: contributorRule,
       period: period.label,
       count: input.current.length,
       unknownCount: 0,
