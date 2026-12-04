@@ -15,13 +15,9 @@ export function SourceIcon({ source, className = "h-3 w-3" }: { source: Source; 
   const label = SOURCE_NAMES[source];
   switch (source) {
     case "saga":
-      return (
-        <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-label={label}>
-          <title>{label}</title>
-          <circle cx="8" cy="8" r="7.5" fill="#00FFB2" />
-          <text x="8" y="11.6" textAnchor="middle" fontSize="10.5" fontWeight="700" fontFamily="sans-serif" fill="#121212">S</text>
-        </svg>
-      );
+      // The Saga Monkes mark, as used for the site favicon and the /control header.
+      // eslint-disable-next-line @next/next/no-img-element
+      return <img src="/monke-logo.png" alt={label} title={label} className={`${className} shrink-0 object-contain`} />;
     case "bounce":
       return (
         <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-label={label}>
@@ -35,7 +31,8 @@ export function SourceIcon({ source, className = "h-3 w-3" }: { source: Source; 
       return (
         <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-label={label}>
           <title>{label}</title>
-          <path d="M8 1l2.1 4.4 4.9.6-3.6 3.3.9 4.8L8 11.8 3.7 14.1l.9-4.8L1 6l4.9-.6z" fill="#fbbf24" />
+          <circle cx="8" cy="8" r="7.5" fill="#fbbf24" />
+          <text x="8" y="11.6" textAnchor="middle" fontSize="10" fontWeight="700" fontFamily="sans-serif" fill="#121212">M</text>
         </svg>
       );
     case "signal":
