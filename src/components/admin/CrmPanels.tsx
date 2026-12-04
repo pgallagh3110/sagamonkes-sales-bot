@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Audience, BounceFunnelRow } from "../../../utils/crmAudiences";
-import type { DiscordChannelChoice, DiscordCountMode, DiscordWeekTotal } from "../../../utils/crmSources";
+import { HOLDER_ROLE_ID_DEFAULT, type DiscordChannelChoice, type DiscordCountMode, type DiscordWeekTotal } from "../../../utils/crmSources";
 import type { InboxItem } from "../../../utils/crmInbox";
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -131,6 +131,7 @@ export function CrmAudiences() {
   const [history, setHistory] = useState<DiscordWeekTotal[] | null>(null);
   const [mode, setMode] = useState<DiscordCountMode>("except");
   const [savedMode, setSavedMode] = useState<DiscordCountMode | null>(null);
+  const [holderRoleId, setHolderRoleId] = useState(HOLDER_ROLE_ID_DEFAULT);
   const [picked, setPicked] = useState<string[]>([]);
   const [choices, setChoices] = useState<DiscordChannelChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,6 +146,7 @@ export function CrmAudiences() {
     adminApi<{
       audiences: Audience[];
       discordMode: DiscordCountMode | null;
+      holderRoleId: string;
       discordChannels: string[];
       discordChannelChoices: DiscordChannelChoice[] | null;
       discordHistory: DiscordWeekTotal[] | null;
@@ -154,6 +156,7 @@ export function CrmAudiences() {
         setAudiences(body.audiences);
         setSavedMode(body.discordMode);
         setMode(body.discordMode ?? "except");
+        setHolderRoleId(body.holderRoleId || HOLDER_ROLE_ID_DEFAULT);
         setPicked(body.discordChannels);
         setChoices(body.discordChannelChoices);
         setHistory(Array.isArray(body.discordHistory) ? body.discordHistory : null);
@@ -172,7 +175,7 @@ export function CrmAudiences() {
     try {
       await adminApi("/api/admin/crm/discord", {
         method: "PUT",
-        body: JSON.stringify({ mode, channelIds }),
+        body: JSON.stringify({ mode, holderRoleId, channelIds }),
       });
       setSaved(mode === "except"
         ? "All public channels are counted, except the ones left out."
@@ -201,8 +204,17 @@ export function CrmAudiences() {
           {savedMode ? "Discord counting is on." : "Recording is off until you save a mode."}
         </p>
         <p className="mt-2 text-xxs text-gray-500">
-          Threads are not counted. A channel only staff can see is never counted. All public channels except… counts a new public channel on its own.
+          Threads are not counted. A message counts only for holders. A channel only staff can see is never counted.
         </p>
+        <label className="mt-3 block text-xxs text-gray-300">
+          Holder role
+          <input
+            className="mt-1 w-full border border-white/20 bg-transparent px-2 py-1 text-xxs text-white"
+            value={holderRoleId}
+            onChange={(event) => setHolderRoleId(event.target.value.trim())}
+            placeholder={HOLDER_ROLE_ID_DEFAULT}
+          />
+        </label>
         <label className="mt-3 flex items-center gap-2 text-xxs text-gray-200">
           <input type="radio" name="discord-count-mode" checked={mode === "except"} onChange={() => setMode("except")} />
           All public channels except…

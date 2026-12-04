@@ -12,7 +12,7 @@ import {
   waitingStudio,
 } from "../../../../../utils/crmAudiences";
 import { loadBounceWeekly } from "../../../../../utils/bounceStats";
-import { loadAdvocatePosts, loadCommunity, loadDiscord, loadDiscordChannelChoices, loadDiscordHistory, loadHolders, loadSales } from "../../../../../utils/crmSources";
+import { HOLDER_ROLE_ID_DEFAULT, loadAdvocatePosts, loadCommunity, loadDiscord, loadDiscordChannelChoices, loadDiscordHistory, loadHolders, loadSales } from "../../../../../utils/crmSources";
 import { getClient } from "../../../../../utils/mongoConnect";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -55,6 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }),
     ],
     discordMode: discord.mode,
+    holderRoleId: discord.holderRoleId ?? HOLDER_ROLE_ID_DEFAULT,
     discordChannels: discord.channelIds,
     discordChannelChoices,
     discordHistory,
