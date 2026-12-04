@@ -559,12 +559,13 @@ function SignalCampaigns() {
 
 function SignalCostsJobs() {
   const [usage, setUsage] = useState<any[]>([]);
+  const [notices, setNotices] = useState<string[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [preview, setPreview] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     Promise.all([
-      signalApi<{ usage: any[] }>("usage?period=month"),
+      signalApi<{ usage: any[]; notices?: string[] }>("usage?period=month"),
       signalApi<{ jobs: any[] }>("jobs"),
     ])
       .then(([usageResult, jobResult]) => {
@@ -572,6 +573,11 @@ function SignalCostsJobs() {
           throw new Error(UNREACHABLE);
         }
         setUsage(usageResult.usage);
+        setNotices(
+          Array.isArray(usageResult.notices)
+            ? usageResult.notices.filter((notice) => typeof notice === "string")
+            : [],
+        );
         setJobs(jobResult.jobs);
       })
       .catch((value) => setError(value.message));
@@ -614,6 +620,9 @@ function SignalCostsJobs() {
   return (
     <div className="space-y-4">
       {error && <Message tone="bad">{error}</Message>}
+      {notices.map((notice) => (
+        <Message key={notice} tone="warn">{notice}</Message>
+      ))}
       <Message tone="warn">
         Local usage excludes direct provider clients, MCP, and provider-side
         monitors. A local cap is not the total account spend.
