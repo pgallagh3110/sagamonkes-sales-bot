@@ -6,6 +6,14 @@ import {
   type SignalCountReading,
   type StoredSales,
 } from "../../../utils/growthReadings";
+import { StripStat, type Source } from "./CrmSource";
+
+const SHOWN: Record<string, { label: string; source: Source; hint: string }> = {
+  saga_sales: { label: "Saga Monke sales recorded", source: "saga", hint: "Every Saga Monke marketplace sale recorded by the sales bot, all time (dates below). Not Bounce shop purchases." },
+  monkemerits_holders: { label: "holders in MonkeMerits", source: "merits", hint: "Wallets holding at least one Saga Monke, according to MonkeMerits' latest holder scores." },
+  eligible_stored_events: { label: "X posts found by MonkeSignal", source: "signal", hint: "Eligible X posts about Saga Monkes that MonkeSignal has stored, all time. One person can make many posts, so this isn't a count of people. People are under audiences → X advocates." },
+};
+
 
 const PENDING: ReadingState<never> = { state: "pending" };
 
@@ -13,7 +21,7 @@ function readyNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function StrategyGrowth() {
+export function StrategyGrowth({ title }: { title: string }) {
   const [sales, setSales] = useState<ReadingState<StoredSales>>(PENDING);
   const [merits, setMerits] = useState<ReadingState<MeritsReading>>(PENDING);
   const [signal, setSignal] = useState<ReadingState<SignalCountReading>>(PENDING);
@@ -77,44 +85,39 @@ export function StrategyGrowth() {
   }, []);
 
   const cards = projectGrowthCards({ sales, merits, signal });
-  const headline = cards.slice(0, 6).map((card) => ({
-    key: card.key,
-    name: card.name,
-    value: card.valueLabel,
-  }));
+  const measured = cards.filter((card) => SHOWN[card.key]);
+  const notYet = cards.filter((card) => !SHOWN[card.key]);
 
   return (
     <section aria-label="Strategy growth">
-      <p className="max-w-2xl text-sm text-gray-400">growth</p>
-      <div className="mt-3 grid gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {headline.map((card) => (
-          <article key={card.key} className="border border-white/15 p-3">
-            <div className="text-xxs text-gray-400">{card.name}</div>
-            <div className="mt-1 text-lg font-semibold text-white">{card.value}</div>
-            <p className="text-xxs text-gray-500">vs last week -</p>
-          </article>
-        ))}
+      <div className="control-pin">
+        <h2>{title}</h2>
+        <div className="control-stats cols-3">
+          {measured.map((card) => {
+            const shown = SHOWN[card.key];
+            return (
+              <StripStat
+                key={card.key}
+                label={shown.label}
+                source={shown.source}
+                hint={shown.hint}
+                value={card.valueLabel}
+                detail={card.coverage}
+              />
+            );
+          })}
+        </div>
       </div>
-      <details className="mt-3 border border-white/15 p-3">
-        <summary className="cursor-pointer text-xxs text-gray-300">ⓘ about these numbers</summary>
-        <p className="mt-2 max-w-2xl text-xxs text-gray-400">
-          Saga sales, MonkeMerits holders, and eligible stored events are read from
-          records Monke Control already has. Every other card stays disconnected.
-          This page does not call MonkeVision or SocialData.
-        </p>
-      </details>
-      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {cards.map((card) => (
-          <article key={card.key} className="border border-white/15 p-3">
-            <div className="text-xxs lowercase text-gray-400">{card.name}</div>
-            <div className={`mt-2 text-base font-bold ${card.measured ? "text-white" : "text-amber-300"}`}>
-              {card.valueLabel}
-            </div>
-            <p className="mt-2 text-xxs leading-relaxed text-gray-500">{card.definition}</p>
-            <p className="mt-2 text-xxs text-gray-600">{card.coverage}</p>
-          </article>
-        ))}
-      </div>
+      {notYet.length > 0 && (
+        <details className="mt-4 border-2 border-white bg-monke-bg p-3 text-xxs">
+          <summary className="cursor-pointer text-xs font-bold lowercase text-gray-300">{notYet.length} more measures planned, not connected yet</summary>
+          <ul className="mt-2 grid gap-x-4 gap-y-0.5 md:grid-cols-2">
+            {notYet.map((card) => (
+              <li key={card.key} className="text-gray-500"><span className="text-gray-300">{card.name}</span>: {card.definition}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

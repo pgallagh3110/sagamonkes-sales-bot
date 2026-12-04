@@ -308,6 +308,7 @@ body:has(.control) {
 .control-stats.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .control-stats.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .control-stats.cols-8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.control-stats.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 
 .control-tabs {
   display: flex;
@@ -437,6 +438,7 @@ body:has(.control) {
   }
   .control-stats.cols-3,
   .control-stats.cols-4,
+  .control-stats.cols-6,
   .control-stats.cols-8 {
     grid-template-columns: 1fr 1fr;
   }
