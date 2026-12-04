@@ -4,6 +4,7 @@ import { loadBounceWeekly, parseBounceWeekly, resetBounceCacheForTests } from ".
 
 const report = {
   generatedAt: "2026-12-04T12:00:00.000Z",
+  sessionsSince: "2026-11-10",
   coverage: ["Wallet players are counted once per week."],
   weeks: [
     {
@@ -25,6 +26,7 @@ test("a weekly payload keeps null and does not invent zero", () => {
   const parsed = parseBounceWeekly(report);
   assert.equal(parsed?.weeks[0]?.newWalletPlayersReturnedNextWeek, null);
   assert.equal(parsed?.weeks[0]?.buyers, 1);
+  assert.equal(parsed?.weeks[0]?.activeWalletPlayers, 8);
   assert.equal(parsed?.coverage[0], "Wallet players are counted once per week.");
   assert.equal(parseBounceWeekly({ ...report, weeks: [{ ...report.weeks[0], newWalletPlayersReturnedNextWeek: "0" }] }), null);
 });
@@ -55,6 +57,7 @@ test("the weekly stats are cached for an hour and a failure stays unavailable", 
   assert.equal(calls, 1);
   assert.equal(first.state, "live");
   assert.equal(second.funnel[0]?.returnedNextWeek, null);
+  assert.equal(second.funnel[0]?.activeWalletPlayers, 8);
   assert.equal(second.funnel[0]?.partial, true);
   const later = await loadBounceWeekly({
     now: 1_000 + 60 * 60 * 1000,

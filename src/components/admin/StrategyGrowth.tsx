@@ -77,15 +77,33 @@ export function StrategyGrowth() {
   }, []);
 
   const cards = projectGrowthCards({ sales, merits, signal });
+  const headline = cards.slice(0, 6).map((card) => ({
+    key: card.key,
+    name: card.name,
+    value: card.valueLabel,
+  }));
 
   return (
     <section aria-label="Strategy growth">
-      <p className="max-w-2xl text-sm text-gray-400">
-        Saga sales, MonkeMerits holders, and eligible stored events are read from
-        records Monke Control already has. Every other card stays disconnected.
-        This page does not call MonkeVision or SocialData.
-      </p>
-      <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <p className="max-w-2xl text-sm text-gray-400">growth</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {headline.map((card) => (
+          <article key={card.key} className="border border-white/15 p-3">
+            <div className="text-xxs text-gray-400">{card.name}</div>
+            <div className="mt-1 text-lg font-semibold text-white">{card.value}</div>
+            <p className="text-xxs text-gray-500">vs last week -</p>
+          </article>
+        ))}
+      </div>
+      <details className="mt-3 border border-white/15 p-3">
+        <summary className="cursor-pointer text-xxs text-gray-300">ⓘ about these numbers</summary>
+        <p className="mt-2 max-w-2xl text-xxs text-gray-400">
+          Saga sales, MonkeMerits holders, and eligible stored events are read from
+          records Monke Control already has. Every other card stays disconnected.
+          This page does not call MonkeVision or SocialData.
+        </p>
+      </details>
+      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => (
           <article key={card.key} className="border border-white/15 p-3">
             <div className="text-xxs lowercase text-gray-400">{card.name}</div>

@@ -329,14 +329,18 @@ export function approvedCommunity(cases: CommunityApproval[] | null, now: Date):
 export interface BounceWeek {
   weekStart: string;
   partial: boolean;
+  newDevices: number | null;
   newWalletPlayers: number | null;
   newWalletPlayersReturnedNextWeek: number | null;
+  activeWalletPlayers: number | null;
   returningWalletPlayers: number | null;
   buyers: number | null;
+  firstTimeBuyers: number | null;
 }
 
 export interface BounceWeeklyReport {
   generatedAt: string;
+  sessionsSince: string | null;
   weeks: BounceWeek[];
   coverage: string[];
 }
@@ -344,9 +348,13 @@ export interface BounceWeeklyReport {
 export interface BounceFunnelRow {
   weekStart: string;
   partial: boolean;
+  newDevices: number | null;
   newWalletPlayers: number | null;
   returnedNextWeek: number | null;
+  activeWalletPlayers: number | null;
+  returningWalletPlayers: number | null;
   buyers: number | null;
+  firstTimeBuyers: number | null;
 }
 
 export function bounceFunnel(report: BounceWeeklyReport): BounceFunnelRow[] {
@@ -355,9 +363,13 @@ export function bounceFunnel(report: BounceWeeklyReport): BounceFunnelRow[] {
     .map((week) => ({
       weekStart: week.weekStart,
       partial: week.partial,
+      newDevices: week.newDevices,
       newWalletPlayers: week.newWalletPlayers,
       returnedNextWeek: week.newWalletPlayersReturnedNextWeek,
+      activeWalletPlayers: week.activeWalletPlayers,
+      returningWalletPlayers: week.returningWalletPlayers,
       buyers: week.buyers,
+      firstTimeBuyers: week.firstTimeBuyers,
     }));
 }
 
