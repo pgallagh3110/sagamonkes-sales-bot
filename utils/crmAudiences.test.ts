@@ -79,23 +79,30 @@ test("bounce weekly stats replace the waiting adapters, and a null is not zero",
   assert.equal(waiting[0]?.coverage, "waiting for source");
   const report = {
     generatedAt: "2026-12-04T12:00:00.000Z",
+    sessionsSince: "2026-11-10",
     coverage: ["Wallet players are counted once per week."],
     weeks: [
       {
         weekStart: "2026-11-23",
         partial: false,
+        newDevices: 5,
         newWalletPlayers: 3,
         newWalletPlayersReturnedNextWeek: 1,
+        activeWalletPlayers: 6,
         returningWalletPlayers: 5,
         buyers: 2,
+        firstTimeBuyers: 1,
       },
       {
         weekStart: "2026-11-30",
         partial: true,
+        newDevices: 8,
         newWalletPlayers: 4,
         newWalletPlayersReturnedNextWeek: null,
+        activeWalletPlayers: 7,
         returningWalletPlayers: 2,
         buyers: 0,
+        firstTimeBuyers: 0,
       },
     ],
   };

@@ -3,14 +3,18 @@ const CACHE_MS = 60 * 60 * 1000;
 export interface BounceWeek {
   weekStart: string;
   partial: boolean;
+  newDevices: number | null;
   newWalletPlayers: number | null;
   newWalletPlayersReturnedNextWeek: number | null;
+  activeWalletPlayers: number | null;
   returningWalletPlayers: number | null;
   buyers: number | null;
+  firstTimeBuyers: number | null;
 }
 
 export interface BounceWeeklyReport {
   generatedAt: string;
+  sessionsSince: string | null;
   weeks: BounceWeek[];
   coverage: string[];
 }
@@ -18,9 +22,13 @@ export interface BounceWeeklyReport {
 export interface BounceFunnelRow {
   weekStart: string;
   partial: boolean;
+  newDevices: number | null;
   newWalletPlayers: number | null;
   returnedNextWeek: number | null;
+  activeWalletPlayers: number | null;
+  returningWalletPlayers: number | null;
   buyers: number | null;
+  firstTimeBuyers: number | null;
 }
 
 function funnelRows(report: BounceWeeklyReport): BounceFunnelRow[] {
@@ -29,9 +37,13 @@ function funnelRows(report: BounceWeeklyReport): BounceFunnelRow[] {
     .map((week) => ({
       weekStart: week.weekStart,
       partial: week.partial,
+      newDevices: week.newDevices,
       newWalletPlayers: week.newWalletPlayers,
       returnedNextWeek: week.newWalletPlayersReturnedNextWeek,
+      activeWalletPlayers: week.activeWalletPlayers,
+      returningWalletPlayers: week.returningWalletPlayers,
       buyers: week.buyers,
+      firstTimeBuyers: week.firstTimeBuyers,
     }));
 }
 
@@ -53,20 +65,34 @@ function weekOrNull(value: unknown): BounceWeek | null {
   if (typeof week.weekStart !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(week.weekStart)) return null;
   if (typeof week.partial !== "boolean") return null;
   const counts = [
+    countOrNull(week.newDevices),
     countOrNull(week.newWalletPlayers),
     countOrNull(week.newWalletPlayersReturnedNextWeek),
+    countOrNull(week.activeWalletPlayers),
     countOrNull(week.returningWalletPlayers),
     countOrNull(week.buyers),
+    countOrNull(week.firstTimeBuyers),
   ];
   if (counts.some((count) => count === undefined)) return null;
-  const [newWalletPlayers, newWalletPlayersReturnedNextWeek, returningWalletPlayers, buyers] = counts;
+  const [
+    newDevices,
+    newWalletPlayers,
+    newWalletPlayersReturnedNextWeek,
+    activeWalletPlayers,
+    returningWalletPlayers,
+    buyers,
+    firstTimeBuyers,
+  ] = counts;
   return {
     weekStart: week.weekStart,
     partial: week.partial,
+    newDevices: newDevices ?? null,
     newWalletPlayers: newWalletPlayers ?? null,
     newWalletPlayersReturnedNextWeek: newWalletPlayersReturnedNextWeek ?? null,
+    activeWalletPlayers: activeWalletPlayers ?? null,
     returningWalletPlayers: returningWalletPlayers ?? null,
     buyers: buyers ?? null,
+    firstTimeBuyers: firstTimeBuyers ?? null,
   };
 }
 
@@ -74,11 +100,18 @@ export function parseBounceWeekly(value: unknown): BounceWeeklyReport | null {
   if (!value || typeof value !== "object") return null;
   const body = value as Record<string, unknown>;
   if (typeof body.generatedAt !== "string" || !Array.isArray(body.weeks) || !Array.isArray(body.coverage)) return null;
+  const sessionsSince =
+    typeof body.sessionsSince === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.sessionsSince)
+      ? body.sessionsSince
+      : body.sessionsSince == null
+        ? null
+        : undefined;
+  if (sessionsSince === undefined) return null;
   const coverage = body.coverage.filter((sentence): sentence is string => typeof sentence === "string" && sentence.trim().length > 0);
   if (coverage.length !== body.coverage.length) return null;
   const weeks = body.weeks.map(weekOrNull);
   if (weeks.some((week) => week === null)) return null;
-  return { generatedAt: body.generatedAt, weeks: weeks as BounceWeek[], coverage };
+  return { generatedAt: body.generatedAt, sessionsSince, weeks: weeks as BounceWeek[], coverage };
 }
 
 export function bounceEndpoint(url: string): string | null {

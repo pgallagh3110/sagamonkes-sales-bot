@@ -59,6 +59,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     discordChannels: discord.channelIds,
     discordChannelChoices,
     discordHistory,
-    bounce: { state: bounce.state, coverage: bounce.coverage, funnel: bounce.funnel },
+    bounce: { state: bounce.state, coverage: bounce.coverage, sessionsSince: bounce.report?.sessionsSince ?? null, funnel: bounce.funnel },
   });
 }

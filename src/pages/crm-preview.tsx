@@ -17,23 +17,30 @@ const now = new Date("2026-12-04T12:00:00.000Z");
 
 const bounceReport: BounceWeeklyReport = {
   generatedAt: "2026-12-04T12:00:00.000Z",
+  sessionsSince: "2026-11-10",
   coverage: ["Wallet players are counted once per week.", "The open week is marked partial."],
   weeks: [
     {
       weekStart: "2026-11-23",
       partial: false,
+      newDevices: 6,
       newWalletPlayers: 3,
       newWalletPlayersReturnedNextWeek: 1,
+      activeWalletPlayers: 7,
       returningWalletPlayers: 5,
       buyers: 2,
+      firstTimeBuyers: 1,
     },
     {
       weekStart: "2026-11-30",
       partial: true,
+      newDevices: 8,
       newWalletPlayers: 4,
       newWalletPlayersReturnedNextWeek: null,
+      activeWalletPlayers: 6,
       returningWalletPlayers: 2,
       buyers: 1,
+      firstTimeBuyers: 1,
     },
   ],
 };
@@ -89,7 +96,7 @@ export default function CrmPreview() {
       <p className="mt-2 max-w-2xl text-xxs text-amber-300">
         Fixture data for layout only. Lapsed players and Studio are still waiting for a source. This page is not the live admin.
       </p>
-      <BounceBoard state="live" coverage={bounceReport.coverage} funnel={bounceFunnel(bounceReport)} />
+      <BounceBoard state="live" coverage={bounceReport.coverage} sessionsSince={bounceReport.sessionsSince} funnel={bounceFunnel(bounceReport)} />
       <div className="mt-6">
         <AudienceBoard audiences={audiences} />
       </div>
