@@ -159,6 +159,8 @@ export async function loadDiscord(client: MongoClient): Promise<{
   holderRoleId: string | null;
   current: string[] | null;
   previous: string[] | null;
+  /** Holder messages counted so far this week (all holders together); null when unknown. */
+  messagesThisWeek: number | null;
   waitingCoverage: string;
   unavailableReason: string | null;
 }> {
@@ -176,7 +178,7 @@ export async function loadDiscord(client: MongoClient): Promise<{
       : "off until a mode is saved";
   const enabled = Boolean(holderRoleId) && (mode === "except" || (mode === "only" && channelIds.length > 0));
   if (!enabled) {
-    return { enabled: false, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage, unavailableReason: null };
+    return { enabled: false, mode, channelIds, holderRoleId, current: null, previous: null, messagesThisWeek: null, waitingCoverage, unavailableReason: null };
   }
   try {
     const now = new Date();
@@ -190,9 +192,13 @@ export async function loadDiscord(client: MongoClient): Promise<{
       .toArray();
     const currentIds = new Set<string>();
     const previousIds = new Set<string>();
+    let messagesThisWeek = 0;
     for (const row of rows) {
       if (typeof row.userId !== "string" || typeof row.count !== "number" || row.count < 1) continue;
-      if (row.week === current.toISOString().slice(0, 10)) currentIds.add(row.userId);
+      if (row.week === current.toISOString().slice(0, 10)) {
+        currentIds.add(row.userId);
+        messagesThisWeek += row.count;
+      }
       if (row.week === previous.toISOString().slice(0, 10)) previousIds.add(row.userId);
     }
     return {
@@ -202,12 +208,13 @@ export async function loadDiscord(client: MongoClient): Promise<{
       holderRoleId,
       current: [...currentIds],
       previous: [...previousIds],
+      messagesThisWeek,
       waitingCoverage,
       unavailableReason: null,
     };
   } catch (error) {
     const name = error instanceof Error && error.name ? error.name : "ReadError";
-    return { enabled: true, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage, unavailableReason: name };
+    return { enabled: true, mode, channelIds, holderRoleId, current: null, previous: null, messagesThisWeek: null, waitingCoverage, unavailableReason: name };
   }
 }
 

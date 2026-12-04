@@ -56,6 +56,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }),
     ],
     discordMode: discord.mode,
+    discordMessagesThisWeek: discord.messagesThisWeek,
     holderRoleId: discord.holderRoleId ?? HOLDER_ROLE_ID_DEFAULT,
     discordChannels: discord.channelIds,
     discordChannelChoices,
