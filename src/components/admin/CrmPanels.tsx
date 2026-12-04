@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Audience } from "../../../utils/crmAudiences";
-import type { DiscordWeekTotal } from "../../../utils/crmSources";
+import type { Audience, BounceFunnelRow } from "../../../utils/crmAudiences";
+import type { DiscordChannelChoice, DiscordCountMode, DiscordWeekTotal } from "../../../utils/crmSources";
 import type { InboxItem } from "../../../utils/crmInbox";
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -19,8 +19,41 @@ async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function countLabel(audience: Audience): string {
+  if (audience.count === null && (audience.unknownLabel === "not yet" || audience.unknownLabel === "unavailable")) {
+    return audience.unknownLabel;
+  }
   if (audience.count === null) return audience.availability === "waiting" ? "waiting for source" : "unknown";
   return String(audience.count);
+}
+
+function funnelCell(value: number | null): string {
+  return value === null ? "not yet" : String(value);
+}
+
+export function BounceBoard({
+  state,
+  coverage,
+  funnel,
+}: {
+  state: "waiting" | "unavailable" | "live";
+  coverage: string[];
+  funnel: BounceFunnelRow[];
+}) {
+  return (
+    <div className="mt-4 max-w-3xl border border-white/15 p-3">
+      <p className="text-xxs text-gray-400">new wallet players, then who came back, then buyers</p>
+      {coverage.map((sentence) => (
+        <p key={sentence} className="mt-2 text-xxs text-gray-300">{sentence}</p>
+      ))}
+      {state === "waiting" && <p className="mt-2 text-xxs text-amber-300">waiting for source</p>}
+      {state === "unavailable" && <p className="mt-2 text-xxs text-amber-300">unavailable</p>}
+      {funnel.map((row) => (
+        <p key={row.weekStart} className="mt-2 text-xxs text-gray-200">
+          {row.weekStart}{row.partial ? " partial" : ""}: {funnelCell(row.newWalletPlayers)} new wallet players, {funnelCell(row.returnedNextWeek)} returned next week, {funnelCell(row.buyers)} buyers
+        </p>
+      ))}
+    </div>
+  );
 }
 
 export function AudienceBoard({ audiences }: { audiences: Audience[] }) {
@@ -34,7 +67,9 @@ export function AudienceBoard({ audiences }: { audiences: Audience[] }) {
           </div>
           <p className="mt-2 text-xxs leading-relaxed text-gray-300">{audience.rule}</p>
           <p className="mt-2 text-xxs text-gray-500">{audience.period}</p>
-          <p className="mt-2 text-xxs text-gray-500">unlinked: {audience.unknownLabel}</p>
+          {audience.unknownLabel !== "not yet" && audience.unknownLabel !== "unavailable" && (
+            <p className="mt-2 text-xxs text-gray-500">unlinked: {audience.unknownLabel}</p>
+          )}
           <p className="mt-2 text-xxs text-gray-600">{audience.ruleVersion} · {audience.coverage}</p>
         </article>
       ))}
@@ -94,16 +129,35 @@ export function InboxBoard({
 export function CrmAudiences() {
   const [audiences, setAudiences] = useState<Audience[] | null>(null);
   const [history, setHistory] = useState<DiscordWeekTotal[] | null>(null);
-  const [channels, setChannels] = useState("");
+  const [mode, setMode] = useState<DiscordCountMode>("except");
+  const [savedMode, setSavedMode] = useState<DiscordCountMode | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [choices, setChoices] = useState<DiscordChannelChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [bounce, setBounce] = useState<{ state: "waiting" | "unavailable" | "live"; coverage: string[]; funnel: BounceFunnelRow[] }>({
+    state: "waiting",
+    coverage: [],
+    funnel: [],
+  });
 
   const load = useCallback(() => {
-    adminApi<{ audiences: Audience[]; discordChannels: string[]; discordHistory: DiscordWeekTotal[] | null }>("/api/admin/crm/audiences")
+    adminApi<{
+      audiences: Audience[];
+      discordMode: DiscordCountMode | null;
+      discordChannels: string[];
+      discordChannelChoices: DiscordChannelChoice[] | null;
+      discordHistory: DiscordWeekTotal[] | null;
+      bounce?: { state: "waiting" | "unavailable" | "live"; coverage: string[]; funnel: BounceFunnelRow[] };
+    }>("/api/admin/crm/audiences")
       .then((body) => {
         setAudiences(body.audiences);
-        setChannels(body.discordChannels.join(", "));
+        setSavedMode(body.discordMode);
+        setMode(body.discordMode ?? "except");
+        setPicked(body.discordChannels);
+        setChoices(body.discordChannelChoices);
         setHistory(Array.isArray(body.discordHistory) ? body.discordHistory : null);
+        if (body.bounce) setBounce(body.bounce);
       })
       .catch((reason: Error) => setError(reason.message));
   }, []);
@@ -111,17 +165,28 @@ export function CrmAudiences() {
 
   const saveChannels = async () => {
     setSaved(null);
-    const channelIds = channels.split(/[\s,]+/).map((id) => id.trim()).filter(Boolean);
+    const known = new Set((choices ?? []).map((choice) => choice.id));
+    const channelIds = choices && choices.length > 0
+      ? picked.filter((id) => known.has(id))
+      : picked.filter((id) => /^\d{17,20}$/.test(id));
     try {
       await adminApi("/api/admin/crm/discord", {
         method: "PUT",
-        body: JSON.stringify({ channelIds }),
+        body: JSON.stringify({ mode, channelIds }),
       });
-      setSaved(channelIds.length === 0 ? "Recording is off." : "Channels saved.");
+      setSaved(mode === "except"
+        ? "All public channels are counted, except the ones left out."
+        : channelIds.length === 0
+          ? "Only these channels is saved, and none are ticked yet."
+          : "Only the ticked channels are counted.");
       load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Couldn't save channels.");
     }
+  };
+
+  const toggleChannel = (id: string) => {
+    setPicked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   };
 
   return (
@@ -132,15 +197,40 @@ export function CrmAudiences() {
       </p>
       {error && <p className="mt-3 text-xxs text-red-300">{error}</p>}
       <div className="mt-4 max-w-xl border border-white/15 p-3">
-        <p className="text-xxs text-gray-400">Discord channels to count. Empty means nothing is recorded.</p>
-        <p className="mt-2 text-xxs text-gray-500">Threads are not counted. Choose public channels only.</p>
-        <input
-          className="mt-2 w-full border border-white/20 bg-transparent px-2 py-1 text-xxs text-white"
-          value={channels}
-          onChange={(event) => setChannels(event.target.value)}
-          placeholder="channel ids, separated by commas"
-        />
-        <button type="button" className="monke-button mt-2" onClick={saveChannels}>save channels</button>
+        <p className="text-xxs text-gray-400">
+          {savedMode ? "Discord counting is on." : "Recording is off until you save a mode."}
+        </p>
+        <p className="mt-2 text-xxs text-gray-500">
+          Threads are not counted. A channel only staff can see is never counted. All public channels except… counts a new public channel on its own.
+        </p>
+        <label className="mt-3 flex items-center gap-2 text-xxs text-gray-200">
+          <input type="radio" name="discord-count-mode" checked={mode === "except"} onChange={() => setMode("except")} />
+          All public channels except…
+        </label>
+        <label className="mt-2 flex items-center gap-2 text-xxs text-gray-200">
+          <input type="radio" name="discord-count-mode" checked={mode === "only"} onChange={() => setMode("only")} />
+          Only these channels
+        </label>
+        <p className="mt-3 text-xxs text-gray-400">
+          {mode === "except" ? "Leave these out." : "Count these."} Names come from Mechamonke.
+        </p>
+        {choices === null && <p className="mt-2 text-xxs text-gray-500">Channel names are unavailable.</p>}
+        {choices && choices.length === 0 && <p className="mt-2 text-xxs text-gray-500">Channel names are waiting for Mechamonke.</p>}
+        {choices && choices.length > 0 && (
+          <div className="mt-2 max-h-52 overflow-auto border border-white/10 p-2">
+            {choices.map((choice) => (
+              <label key={choice.id} className="flex items-center gap-2 py-1 text-xxs text-gray-200">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(choice.id)}
+                  onChange={() => toggleChannel(choice.id)}
+                />
+                <span>{choice.name}{choice.kind === "voice" ? " (voice)" : ""}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <button type="button" className="monke-button mt-2" onClick={saveChannels}>save mode</button>
         {saved && <p className="mt-2 text-xxs text-gray-300">{saved}</p>}
         {history && history.length > 0 && (
           <div className="mt-3 border-t border-white/10 pt-3">
@@ -153,6 +243,7 @@ export function CrmAudiences() {
           </div>
         )}
       </div>
+      <BounceBoard state={bounce.state} coverage={bounce.coverage} funnel={bounce.funnel} />
       <div className="mt-4">
         {audiences ? <AudienceBoard audiences={audiences} /> : <p className="text-xxs text-gray-400">loading audiences…</p>}
       </div>

@@ -1,17 +1,42 @@
 import { GetServerSideProps } from "next";
-import { AudienceBoard, InboxBoard } from "../components/admin/CrmPanels";
+import { AudienceBoard, BounceBoard, InboxBoard } from "../components/admin/CrmPanels";
 import {
   advocateAudiences,
   bounceAudiences,
+  bounceFunnel,
   collectorBands,
   firstTimeBuyers,
   holderAdvocateAudience,
   studioAudiences,
   type Audience,
+  type BounceWeeklyReport,
 } from "../../utils/crmAudiences";
 import { planInbox, visibleItems } from "../../utils/crmInbox";
 
 const now = new Date("2026-12-04T12:00:00.000Z");
+
+const bounceReport: BounceWeeklyReport = {
+  generatedAt: "2026-12-04T12:00:00.000Z",
+  coverage: ["Wallet players are counted once per week.", "The open week is marked partial."],
+  weeks: [
+    {
+      weekStart: "2026-11-23",
+      partial: false,
+      newWalletPlayers: 3,
+      newWalletPlayersReturnedNextWeek: 1,
+      returningWalletPlayers: 5,
+      buyers: 2,
+    },
+    {
+      weekStart: "2026-11-30",
+      partial: true,
+      newWalletPlayers: 4,
+      newWalletPlayersReturnedNextWeek: null,
+      returningWalletPlayers: 2,
+      buyers: 1,
+    },
+  ],
+};
 
 export const getServerSideProps: GetServerSideProps = async () => {
   if (process.env.CRM_FIXTURE_PREVIEW !== "true") return { notFound: true };
@@ -41,18 +66,7 @@ export default function CrmPreview() {
       now,
     }),
     ...collectorBands(holders, now),
-    ...bounceAudiences({
-      available: true,
-      fixture: true,
-      now,
-      sessions: [
-        { playerId: "player-new", at: "2026-12-03T00:00:00.000Z" },
-        { playerId: "player-regular", at: "2026-11-10T00:00:00.000Z" },
-        { playerId: "player-regular", at: "2026-11-20T00:00:00.000Z" },
-        { playerId: "player-regular", at: "2026-12-01T00:00:00.000Z" },
-      ],
-      purchases: [{ buyerId: "player-shop", at: "2026-12-02T00:00:00.000Z" }],
-    }),
+    ...bounceAudiences({ report: bounceReport, now }),
     ...studioAudiences({
       available: true,
       fixture: true,
@@ -73,8 +87,9 @@ export default function CrmPreview() {
     <main className="min-h-screen bg-black p-6 text-white">
       <h1 className="text-sm font-bold lowercase">crm fixture preview</h1>
       <p className="mt-2 max-w-2xl text-xxs text-amber-300">
-        Fixture data for layout only. Bounce and Studio are still waiting for a source. This page is not the live admin.
+        Fixture data for layout only. Lapsed players and Studio are still waiting for a source. This page is not the live admin.
       </p>
+      <BounceBoard state="live" coverage={bounceReport.coverage} funnel={bounceFunnel(bounceReport)} />
       <div className="mt-6">
         <AudienceBoard audiences={audiences} />
       </div>

@@ -135,18 +135,35 @@ export async function loadCommunity(actorId: string): Promise<{ cases: Community
   return { cases: null, approvals: pending?.cases.map((item) => ({ caseId: item.caseId })) ?? [] };
 }
 
+export type DiscordCountMode = "except" | "only";
+
+export function cleanDiscordMode(value: unknown): DiscordCountMode | null {
+  return value === "except" || value === "only" ? value : null;
+}
+
+export interface DiscordChannelChoice {
+  id: string;
+  name: string;
+  kind: "text" | "voice";
+}
+
 export async function loadDiscord(client: MongoClient): Promise<{
   enabled: boolean;
+  mode: DiscordCountMode | null;
   channelIds: string[];
   current: string[] | null;
   previous: string[] | null;
+  waitingCoverage: string;
 }> {
   const settings = await client.db().collection("crm_settings").findOne({ _id: "discord-channels" as never });
+  const mode = cleanDiscordMode(settings?.mode);
   const stored = settings?.channelIds;
   const channelIds = Array.isArray(stored)
     ? stored.filter((id: unknown): id is string => typeof id === "string")
     : [];
-  if (channelIds.length === 0) return { enabled: false, channelIds, current: null, previous: null };
+  const waitingCoverage = mode === "only" ? "off until channels are chosen" : "off until a mode is saved";
+  const enabled = mode === "except" || (mode === "only" && channelIds.length > 0);
+  if (!enabled) return { enabled: false, mode, channelIds, current: null, previous: null, waitingCoverage };
   try {
     const now = new Date();
     const current = weekStart(now);
@@ -164,9 +181,23 @@ export async function loadDiscord(client: MongoClient): Promise<{
       if (row.week === current.toISOString().slice(0, 10)) currentIds.add(row.userId);
       if (row.week === previous.toISOString().slice(0, 10)) previousIds.add(row.userId);
     }
-    return { enabled: true, channelIds, current: [...currentIds], previous: [...previousIds] };
+    return { enabled: true, mode, channelIds, current: [...currentIds], previous: [...previousIds], waitingCoverage };
   } catch {
-    return { enabled: true, channelIds, current: null, previous: null };
+    return { enabled: true, mode, channelIds, current: null, previous: null, waitingCoverage };
+  }
+}
+
+export async function loadDiscordChannelChoices(client: MongoClient): Promise<DiscordChannelChoice[] | null> {
+  try {
+    const doc = await client.db("mechamonke").collection("discord_channel_directory").findOne({ _id: "guild" as never });
+    if (!doc || !Array.isArray(doc.channels)) return [];
+    return doc.channels.flatMap((channel: { id?: unknown; name?: unknown; kind?: unknown }) => {
+      if (typeof channel?.id !== "string" || !/^\d{17,20}$/.test(channel.id)) return [];
+      if (typeof channel.name !== "string" || !channel.name.trim() || channel.kind === "voice") return [];
+      return [{ id: channel.id, name: channel.name.trim(), kind: "text" as const }];
+    });
+  } catch {
+    return null;
   }
 }
 
