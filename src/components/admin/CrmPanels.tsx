@@ -284,6 +284,7 @@ export function CrmAudiences({ title }: { title: string }) {
   const [history, setHistory] = useState<DiscordWeekTotal[] | null>(null);
   const [mode, setMode] = useState<DiscordCountMode>("except");
   const [savedMode, setSavedMode] = useState<DiscordCountMode | null>(null);
+  const [discordMessages, setDiscordMessages] = useState<number | null>(null);
   const [holderRoleId, setHolderRoleId] = useState(HOLDER_ROLE_ID_DEFAULT);
   const [picked, setPicked] = useState<string[]>([]);
   const [choices, setChoices] = useState<DiscordChannelChoice[] | null>(null);
@@ -300,6 +301,7 @@ export function CrmAudiences({ title }: { title: string }) {
     adminApi<{
       audiences: Audience[];
       discordMode: DiscordCountMode | null;
+      discordMessagesThisWeek?: number | null;
       holderRoleId: string;
       discordChannels: string[];
       discordChannelChoices: DiscordChannelChoice[] | null;
@@ -309,6 +311,7 @@ export function CrmAudiences({ title }: { title: string }) {
       .then((body) => {
         setAudiences(body.audiences);
         setSavedMode(body.discordMode);
+        setDiscordMessages(typeof body.discordMessagesThisWeek === "number" ? body.discordMessagesThisWeek : null);
         setMode(body.discordMode ?? "except");
         setHolderRoleId(body.holderRoleId || HOLDER_ROLE_ID_DEFAULT);
         setPicked(body.discordChannels);
@@ -430,7 +433,14 @@ export function CrmAudiences({ title }: { title: string }) {
           <details className="border-2 border-white bg-monke-bg p-3">
             <summary className="flex cursor-pointer items-center justify-between text-xxs">
               <span className="flex items-center gap-1.5 text-xs font-bold lowercase"><SourceIcon source="discord" />discord counting</span>
-              <span className={savedMode ? "text-monke-green" : "text-amber-300"}>{savedMode ? "on" : "off"} · settings</span>
+              <span className="flex items-center gap-2">
+                {savedMode && discordMessages !== null && (
+                  <Hint align="right" text="Holder messages counted so far this week (Monday–Sunday UTC), all holders together. Goes up by one for every counted message, so it's the quickest way to test counting.">
+                    <span className="text-gray-300">{discordMessages} messages this week</span>
+                  </Hint>
+                )}
+                <span className={savedMode ? "text-monke-green" : "text-amber-300"}>{savedMode ? "on" : "off"} · settings</span>
+              </span>
             </summary>
             <div className="mt-2 grid gap-3 text-xxs md:grid-cols-2">
               <div>
