@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   advocateAudiences,
   bounceAudiences,
+  bounceFunnel,
   collectorBands,
   firstTimeBuyers,
   holderAdvocateAudience,
@@ -71,30 +72,51 @@ test("collector bands do not treat a missing holder list as zero", () => {
   assert.equal(bands[2]?.count, 1);
 });
 
-test("bounce and studio stay waiting until a source exists, and fixtures count", () => {
-  const waiting = bounceAudiences({ available: false, now });
-  assert.equal(waiting.every((item) => item.availability === "waiting" && item.count === null), true);
+test("bounce weekly stats replace the waiting adapters, and a null is not zero", () => {
+  const waiting = bounceAudiences({ report: null, now });
+  assert.equal(waiting.every((item) => item.count === null), true);
+  assert.equal(waiting.find((item) => item.id === "lapsed_players")?.coverage, "waiting for source");
   assert.equal(waiting[0]?.coverage, "waiting for source");
-  const counted = bounceAudiences({
-    available: true,
-    fixture: true,
-    now,
-    sessions: [
-      { playerId: "new", at: "2026-12-03T00:00:00.000Z" },
-      { playerId: "regular", at: "2026-11-10T00:00:00.000Z" },
-      { playerId: "regular", at: "2026-11-20T00:00:00.000Z" },
-      { playerId: "regular", at: "2026-12-01T00:00:00.000Z" },
-      { playerId: "gone", at: "2026-08-01T00:00:00.000Z" },
-      { playerId: "gone", at: "2026-08-02T00:00:00.000Z" },
-      { playerId: "gone", at: "2026-08-03T00:00:00.000Z" },
+  const report = {
+    generatedAt: "2026-12-04T12:00:00.000Z",
+    coverage: ["Wallet players are counted once per week."],
+    weeks: [
+      {
+        weekStart: "2026-11-23",
+        partial: false,
+        newWalletPlayers: 3,
+        newWalletPlayersReturnedNextWeek: 1,
+        returningWalletPlayers: 5,
+        buyers: 2,
+      },
+      {
+        weekStart: "2026-11-30",
+        partial: true,
+        newWalletPlayers: 4,
+        newWalletPlayersReturnedNextWeek: null,
+        returningWalletPlayers: 2,
+        buyers: 0,
+      },
     ],
-    purchases: [{ buyerId: "shopper", at: "2026-12-02T00:00:00.000Z" }],
-  });
-  assert.equal(counted.find((item) => item.id === "new_players")?.count, 1);
-  assert.equal(counted.find((item) => item.id === "returning_players")?.count, 1);
-  assert.equal(counted.find((item) => item.id === "lapsed_players")?.count, 1);
-  assert.equal(counted.find((item) => item.id === "shop_buyers")?.count, 1);
-  assert.equal(counted[0]?.coverage, "fixture, waiting for source");
+  };
+  const counted = bounceAudiences({ report, now });
+  assert.equal(counted.find((item) => item.id === "new_players")?.count, 4);
+  assert.equal(counted.find((item) => item.id === "new_players")?.period.includes("partial"), true);
+  assert.equal(counted.find((item) => item.id === "returning_players")?.count, 2);
+  assert.equal(counted.find((item) => item.id === "shop_buyers")?.count, 0);
+  assert.equal(counted.find((item) => item.id === "lapsed_players")?.count, null);
+  assert.equal(counted.find((item) => item.id === "lapsed_players")?.coverage, "waiting for source");
+  const failed = bounceAudiences({ report: null, failed: true, now });
+  assert.equal(failed.find((item) => item.id === "new_players")?.coverage, "unavailable");
+  assert.equal(failed.find((item) => item.id === "new_players")?.count, null);
+  assert.equal(failed.find((item) => item.id === "lapsed_players")?.coverage, "waiting for source");
+  const funnel = bounceFunnel(report);
+  assert.equal(funnel[0]?.weekStart, "2026-11-30");
+  assert.equal(funnel[0]?.partial, true);
+  assert.equal(funnel[0]?.returnedNextWeek, null);
+  assert.equal(funnel[0]?.buyers, 0);
+  assert.equal(funnel[1]?.returnedNextWeek, 1);
+  assert.equal(JSON.stringify(funnel).includes("\"returnedNextWeek\":0"), false);
   const creators = studioAudiences({
     available: true,
     fixture: true,

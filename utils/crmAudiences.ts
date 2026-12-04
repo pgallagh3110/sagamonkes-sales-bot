@@ -38,16 +38,6 @@ export interface ObservedSale {
   at: string;
 }
 
-export interface PlayerSession {
-  playerId: string;
-  at: string;
-}
-
-export interface ShopPurchase {
-  buyerId: string;
-  at: string;
-}
-
 export interface StudioCreation {
   creationId: string;
   wallet: string | null;
@@ -67,21 +57,6 @@ function addDays(date: Date, days: number): Date {
   const next = new Date(date.getTime());
   next.setUTCDate(next.getUTCDate() + days);
   return next;
-}
-
-function dayKey(value: string): string | null {
-  const time = new Date(value).getTime();
-  if (Number.isNaN(time)) return null;
-  return new Date(time).toISOString().slice(0, 10);
-}
-
-function weekKey(value: string): string | null {
-  const day = dayKey(value);
-  if (!day) return null;
-  const date = new Date(`${day}T00:00:00.000Z`);
-  const monday = (date.getUTCDay() + 6) % 7;
-  date.setUTCDate(date.getUTCDate() - monday);
-  return date.toISOString().slice(0, 10);
 }
 
 function inRange(value: string, start: Date, end: Date): boolean {
@@ -351,74 +326,101 @@ export function approvedCommunity(cases: CommunityApproval[] | null, now: Date):
   });
 }
 
+export interface BounceWeek {
+  weekStart: string;
+  partial: boolean;
+  newWalletPlayers: number | null;
+  newWalletPlayersReturnedNextWeek: number | null;
+  returningWalletPlayers: number | null;
+  buyers: number | null;
+}
+
+export interface BounceWeeklyReport {
+  generatedAt: string;
+  weeks: BounceWeek[];
+  coverage: string[];
+}
+
+export interface BounceFunnelRow {
+  weekStart: string;
+  partial: boolean;
+  newWalletPlayers: number | null;
+  returnedNextWeek: number | null;
+  buyers: number | null;
+}
+
+export function bounceFunnel(report: BounceWeeklyReport): BounceFunnelRow[] {
+  return [...report.weeks]
+    .sort((left, right) => right.weekStart.localeCompare(left.weekStart))
+    .map((week) => ({
+      weekStart: week.weekStart,
+      partial: week.partial,
+      newWalletPlayers: week.newWalletPlayers,
+      returnedNextWeek: week.newWalletPlayersReturnedNextWeek,
+      buyers: week.buyers,
+    }));
+}
+
+function bounceStat(value: number | null, partial: boolean, weekStart: string, rule: string, id: string, name: string): Audience {
+  const period = partial ? `${weekStart} UTC, partial week` : `${weekStart} UTC`;
+  return audience({
+    id,
+    name,
+    rule,
+    period,
+    count: value,
+    unknownCount: value === null ? null : 0,
+    unknownLabel: value === null ? "not yet" : undefined,
+    availability: "live",
+    coverage: "Bounce weekly stats",
+  });
+}
+
 export function bounceAudiences(input: {
-  available: boolean;
+  report: BounceWeeklyReport | null;
+  failed?: boolean;
   now: Date;
-  sessions?: PlayerSession[];
-  purchases?: ShopPurchase[];
-  fixture?: boolean;
 }): Audience[] {
   const period = periodWindow(input.now);
-  const waiting = {
-    availability: "waiting" as const,
-    coverage: input.fixture ? "fixture, waiting for source" : "waiting for source",
-  };
-  if (!input.available) {
-    return [
-      audience({ id: "new_players", name: "New players", rule: "First game session in the last 7 days.", period: period.label, count: null, unknownCount: null, ...waiting }),
-      audience({ id: "returning_players", name: "Returning players", rule: "Played in 2 or more of the last 4 weeks.", period: period.label, count: null, unknownCount: null, ...waiting }),
-      audience({ id: "lapsed_players", name: "Lapsed players", rule: "Played 3 or more times, and none in the last 30 days.", period: period.label, count: null, unknownCount: null, ...waiting }),
-      audience({ id: "shop_buyers", name: "Shop buyers", rule: "A shop or loot box purchase in the period.", period: period.label, count: null, unknownCount: null, ...waiting }),
-    ];
+  const lapsed = audience({
+    id: "lapsed_players",
+    name: "Lapsed players",
+    rule: "Played 3 or more times, and none in the last 30 days.",
+    period: period.label,
+    count: null,
+    unknownCount: null,
+    availability: "waiting",
+    coverage: "waiting for source",
+  });
+  const blank = (id: string, name: string, rule: string, coverage: string, label: string, availability: "live" | "waiting"): Audience => audience({
+    id,
+    name,
+    rule,
+    period: period.label,
+    count: null,
+    unknownCount: null,
+    unknownLabel: label,
+    availability,
+    coverage,
+  });
+  const missing = (coverage: string, label: string, availability: "live" | "waiting") => [
+    blank("new_players", "New players", "A new wallet player in the latest Bounce week.", coverage, label, availability),
+    blank("returning_players", "Returning players", "A returning wallet player in the latest Bounce week.", coverage, label, availability),
+    lapsed,
+    blank("shop_buyers", "Shop buyers", "A wallet that bought in the latest Bounce week.", coverage, label, availability),
+  ];
+  if (!input.report) {
+    return input.failed
+      ? missing("unavailable", "unavailable", "live")
+      : missing("waiting for source", "unknown", "waiting");
   }
-  const sessions = input.sessions ?? [];
-  const byPlayer = new Map<string, string[]>();
-  let missingPlayer = 0;
-  for (const session of sessions) {
-    if (!session.playerId.trim() || !dayKey(session.at)) {
-      missingPlayer += 1;
-      continue;
-    }
-    const list = byPlayer.get(session.playerId) ?? [];
-    list.push(session.at);
-    byPlayer.set(session.playerId, list);
-  }
-  const recentWeeks = new Set<string>();
-  for (let age = 0; age < 28; age += 1) {
-    const key = weekKey(addDays(period.end, -age).toISOString());
-    if (key) recentWeeks.add(key);
-  }
-  const thirty = addDays(dayStart(input.now), -30);
-  let fresh = 0;
-  let returning = 0;
-  let lapsed = 0;
-  for (const times of byPlayer.values()) {
-    const sorted = times
-      .map((value) => new Date(value).getTime())
-      .filter((time) => !Number.isNaN(time))
-      .sort((left, right) => left - right);
-    if (sorted.length === 0) continue;
-    if (sorted[0] >= period.start.getTime() && sorted[0] < addDays(period.end, 1).getTime()) fresh += 1;
-    const playedWeeks = new Set(
-      times.map(weekKey).filter((week): week is string => week !== null && recentWeeks.has(week)),
-    );
-    if (playedWeeks.size >= 2) returning += 1;
-    if (sorted.length >= 3 && sorted[sorted.length - 1] < thirty.getTime()) lapsed += 1;
-  }
-  const buyers = new Set<string>();
-  let missingBuyer = 0;
-  for (const purchase of input.purchases ?? []) {
-    if (!purchase.buyerId.trim() || !inRange(purchase.at, period.start, period.end)) {
-      if (inRange(purchase.at, period.start, period.end)) missingBuyer += 1;
-      continue;
-    }
-    buyers.add(purchase.buyerId);
-  }
+  const latest = [...input.report.weeks].sort((left, right) => right.weekStart.localeCompare(left.weekStart))[0];
+  if (!latest) return missing("unavailable", "unavailable", "live");
   return [
-    audience({ id: "new_players", name: "New players", rule: "First game session in the last 7 days.", period: period.label, count: fresh, unknownCount: missingPlayer, ...waiting }),
-    audience({ id: "returning_players", name: "Returning players", rule: "Played in 2 or more of the last 4 weeks.", period: period.label, count: returning, unknownCount: missingPlayer, ...waiting }),
-    audience({ id: "lapsed_players", name: "Lapsed players", rule: "Played 3 or more times, and none in the last 30 days.", period: period.label, count: lapsed, unknownCount: missingPlayer, ...waiting }),
-    audience({ id: "shop_buyers", name: "Shop buyers", rule: "A shop or loot box purchase in the period.", period: period.label, count: buyers.size, unknownCount: missingBuyer, ...waiting }),
+    bounceStat(latest.newWalletPlayers, latest.partial, latest.weekStart, "A new wallet player in the latest Bounce week.", "new_players", "New players"),
+    bounceStat(latest.returningWalletPlayers, latest.partial, latest.weekStart, "A returning wallet player in the latest Bounce week.", "returning_players", "Returning players"),
+    lapsed,
+    bounceStat(latest.buyers, latest.partial, latest.weekStart, "A wallet that bought in the latest Bounce week.", "shop_buyers", "Shop buyers"),
   ];
 }
 
@@ -556,5 +558,4 @@ export function discordAudiences(input: {
   ];
 }
 
-export const waitingBounce = { available: false as const };
 export const waitingStudio = { available: false as const };

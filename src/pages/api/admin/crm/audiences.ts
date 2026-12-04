@@ -9,9 +9,9 @@ import {
   firstTimeBuyers,
   holderAdvocateAudience,
   studioAudiences,
-  waitingBounce,
   waitingStudio,
 } from "../../../../../utils/crmAudiences";
+import { loadBounceWeekly } from "../../../../../utils/bounceStats";
 import { loadAdvocatePosts, loadCommunity, loadDiscord, loadDiscordChannelChoices, loadDiscordHistory, loadHolders, loadSales } from "../../../../../utils/crmSources";
 import { getClient } from "../../../../../utils/mongoConnect";
 
@@ -24,6 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const now = new Date();
   const since = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
   const client = await getClient();
+  const bounce = await loadBounceWeekly();
   const [advocates, holders, sales, community, discord, discordHistory, discordChannelChoices] = await Promise.all([
     loadAdvocatePosts(),
     loadHolders(client),
@@ -42,7 +43,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       firstTimeBuyers({ sales: sales.sales, missingBuyer: sales.missingBuyer, now }),
       ...collectorBands(holders, now),
       approvedCommunity(community.cases, now),
-      ...bounceAudiences({ ...waitingBounce, now }),
+      ...bounceAudiences({ report: bounce.report, failed: bounce.state === "unavailable", now }),
       ...studioAudiences({ ...waitingStudio, now }),
       ...discordAudiences({
         enabled: discord.enabled,
@@ -57,5 +58,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     discordChannels: discord.channelIds,
     discordChannelChoices,
     discordHistory,
+    bounce: { state: bounce.state, coverage: bounce.coverage, funnel: bounce.funnel },
   });
 }

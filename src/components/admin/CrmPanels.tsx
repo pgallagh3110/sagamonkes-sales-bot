@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Audience } from "../../../utils/crmAudiences";
+import type { Audience, BounceFunnelRow } from "../../../utils/crmAudiences";
 import type { DiscordChannelChoice, DiscordCountMode, DiscordWeekTotal } from "../../../utils/crmSources";
 import type { InboxItem } from "../../../utils/crmInbox";
 
@@ -19,8 +19,41 @@ async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function countLabel(audience: Audience): string {
+  if (audience.count === null && (audience.unknownLabel === "not yet" || audience.unknownLabel === "unavailable")) {
+    return audience.unknownLabel;
+  }
   if (audience.count === null) return audience.availability === "waiting" ? "waiting for source" : "unknown";
   return String(audience.count);
+}
+
+function funnelCell(value: number | null): string {
+  return value === null ? "not yet" : String(value);
+}
+
+export function BounceBoard({
+  state,
+  coverage,
+  funnel,
+}: {
+  state: "waiting" | "unavailable" | "live";
+  coverage: string[];
+  funnel: BounceFunnelRow[];
+}) {
+  return (
+    <div className="mt-4 max-w-3xl border border-white/15 p-3">
+      <p className="text-xxs text-gray-400">new wallet players, then who came back, then buyers</p>
+      {coverage.map((sentence) => (
+        <p key={sentence} className="mt-2 text-xxs text-gray-300">{sentence}</p>
+      ))}
+      {state === "waiting" && <p className="mt-2 text-xxs text-amber-300">waiting for source</p>}
+      {state === "unavailable" && <p className="mt-2 text-xxs text-amber-300">unavailable</p>}
+      {funnel.map((row) => (
+        <p key={row.weekStart} className="mt-2 text-xxs text-gray-200">
+          {row.weekStart}{row.partial ? " partial" : ""}: {funnelCell(row.newWalletPlayers)} new wallet players, {funnelCell(row.returnedNextWeek)} returned next week, {funnelCell(row.buyers)} buyers
+        </p>
+      ))}
+    </div>
+  );
 }
 
 export function AudienceBoard({ audiences }: { audiences: Audience[] }) {
@@ -34,7 +67,9 @@ export function AudienceBoard({ audiences }: { audiences: Audience[] }) {
           </div>
           <p className="mt-2 text-xxs leading-relaxed text-gray-300">{audience.rule}</p>
           <p className="mt-2 text-xxs text-gray-500">{audience.period}</p>
-          <p className="mt-2 text-xxs text-gray-500">unlinked: {audience.unknownLabel}</p>
+          {audience.unknownLabel !== "not yet" && audience.unknownLabel !== "unavailable" && (
+            <p className="mt-2 text-xxs text-gray-500">unlinked: {audience.unknownLabel}</p>
+          )}
           <p className="mt-2 text-xxs text-gray-600">{audience.ruleVersion} · {audience.coverage}</p>
         </article>
       ))}
@@ -100,6 +135,11 @@ export function CrmAudiences() {
   const [choices, setChoices] = useState<DiscordChannelChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [bounce, setBounce] = useState<{ state: "waiting" | "unavailable" | "live"; coverage: string[]; funnel: BounceFunnelRow[] }>({
+    state: "waiting",
+    coverage: [],
+    funnel: [],
+  });
 
   const load = useCallback(() => {
     adminApi<{
@@ -108,6 +148,7 @@ export function CrmAudiences() {
       discordChannels: string[];
       discordChannelChoices: DiscordChannelChoice[] | null;
       discordHistory: DiscordWeekTotal[] | null;
+      bounce?: { state: "waiting" | "unavailable" | "live"; coverage: string[]; funnel: BounceFunnelRow[] };
     }>("/api/admin/crm/audiences")
       .then((body) => {
         setAudiences(body.audiences);
@@ -116,6 +157,7 @@ export function CrmAudiences() {
         setPicked(body.discordChannels);
         setChoices(body.discordChannelChoices);
         setHistory(Array.isArray(body.discordHistory) ? body.discordHistory : null);
+        if (body.bounce) setBounce(body.bounce);
       })
       .catch((reason: Error) => setError(reason.message));
   }, []);
@@ -201,6 +243,7 @@ export function CrmAudiences() {
           </div>
         )}
       </div>
+      <BounceBoard state={bounce.state} coverage={bounce.coverage} funnel={bounce.funnel} />
       <div className="mt-4">
         {audiences ? <AudienceBoard audiences={audiences} /> : <p className="text-xxs text-gray-400">loading audiences…</p>}
       </div>
