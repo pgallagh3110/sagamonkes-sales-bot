@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Audience, BounceFunnelRow } from "../../../utils/crmAudiences";
 import { HOLDER_ROLE_ID_DEFAULT, type DiscordChannelChoice, type DiscordCountMode, type DiscordWeekTotal } from "../../../utils/crmSources";
 import { visibleItems, type InboxItem } from "../../../utils/crmInbox";
+import { Hint, SourceIcon, SOURCE_NAMES, type Source } from "./CrmSource";
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -49,10 +50,16 @@ function deltaClass(delta: string): string {
   return "text-gray-500";
 }
 
-function StatTile({ label, value, delta, hint }: { label: string; value: string; delta: string; hint: string }) {
+export function StatTile({ label, value, delta, hint, source }: { label: string; value: string; delta: string; hint: string; source: Source }) {
   return (
-    <article className="border border-white/15 px-2.5 py-1.5" title={hint}>
-      <p className="truncate text-xxs text-gray-400">{label}</p>
+    <article className="border border-white/15 px-2.5 py-1.5">
+      <Hint text={<><span className="block text-gray-400">{SOURCE_NAMES[source]}</span>{hint}</>} className="w-full">
+        <p className="flex w-full min-w-0 items-center gap-1.5 text-xxs text-gray-300">
+          <SourceIcon source={source} />
+          <span className="truncate">{label}</span>
+          <span className="ml-auto text-gray-500">ⓘ</span>
+        </p>
+      </Hint>
       <p className="flex items-baseline gap-2">
         <span className="text-base font-semibold text-white">{value}</span>
         <span className={`text-xxs ${deltaClass(delta)}`}>{delta === "-" ? "" : `${delta} vs last wk`}</span>
@@ -87,7 +94,7 @@ export function BounceBoard({
   return (
     <section className="border border-white/15 p-2">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-xs font-semibold lowercase">bounce weekly</h3>
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold lowercase"><SourceIcon source="bounce" />bounce weekly</h3>
         <div className="flex items-center gap-3 text-xxs">
           <details className="relative">
             <summary className="cursor-pointer list-none text-gray-400 hover:text-white">ⓘ about</summary>
@@ -113,7 +120,7 @@ export function BounceBoard({
               <tr>
                 <th className="w-[4.5rem] py-1 pr-1 text-left font-normal">week</th>
                 {BOUNCE_COLUMNS.map((column) => (
-                  <th key={column.key} className="cursor-help px-1 py-1 text-right font-normal" title={column.hint}>{column.label}</th>
+                  <th key={column.key} className="px-1 py-1 text-right font-normal"><Hint text={column.hint} align="right">{column.label}</Hint></th>
                 ))}
               </tr>
             </thead>
@@ -143,10 +150,29 @@ export function BounceBoard({
 }
 
 const AUDIENCE_GROUPS: { title: string; ids: string[] }[] = [
-  { title: "x & community", ids: ["advocates", "returning_advocates", "holder_and_advocate", "approved_community", "discord_contributors", "returning_contributors"] },
-  { title: "collectors", ids: ["first_time_buyers", "collectors_1", "collectors_2_4", "collectors_5_plus"] },
-  { title: "bounce & studio", ids: ["new_players", "returning_players", "shop_buyers", "lapsed_players", "creators"] },
+  { title: "x & discord", ids: ["advocates", "returning_advocates", "holder_and_advocate", "approved_community", "discord_contributors", "returning_contributors"] },
+  { title: "saga monkes", ids: ["first_time_buyers", "collectors_1", "collectors_2_4", "collectors_5_plus"] },
+  { title: "bounce", ids: ["new_players", "returning_players", "shop_buyers", "lapsed_players", "creators"] },
 ];
+
+/** Plain names, sources and explanations for each audience, shown in the table. */
+const AUDIENCE_DISPLAY: Record<string, { name: string; source: Source; hint: string }> = {
+  advocates: { name: "X advocates", source: "signal", hint: "People who made at least one eligible post about Saga Monkes on X in the last 7 days, as found by MonkeSignal." },
+  returning_advocates: { name: "X advocates, posted again", source: "signal", hint: "X advocates from the 7 days before who posted again in the last 7 days." },
+  holder_and_advocate: { name: "X advocates who hold", source: "signal", hint: "X advocates whose X account is linked (via Matrica) to a wallet holding a Saga Monke." },
+  approved_community: { name: "Community art approved", source: "signal", hint: "People whose own Monke-style art is currently approved in the community review (MonkeSignal / MonkeVision). A running total, not just this week." },
+  discord_contributors: { name: "Holders chatting on Discord", source: "discord", hint: "Holders (monke role) who posted at least once in a counted Discord channel this week. Message text is never stored." },
+  returning_contributors: { name: "Discord holders, chatted again", source: "discord", hint: "Holders who posted last week and again this week." },
+  first_time_buyers: { name: "New Saga Monke buyers", source: "saga", hint: "Wallets that bought a Saga Monke on a marketplace in the last 7 days, whose first sale in the sales bot's records falls in that window. Not Bounce shop purchases." },
+  collectors_1: { name: "Holders of 1 Saga Monke", source: "merits", hint: "Wallets holding exactly 1 Saga Monke, from MonkeMerits holder records. Linked % = how many are tied to an X account via Matrica." },
+  collectors_2_4: { name: "Holders of 2–4", source: "merits", hint: "Wallets holding 2 to 4 Saga Monkes, from MonkeMerits holder records." },
+  collectors_5_plus: { name: "Holders of 5+", source: "merits", hint: "Wallets holding 5 or more Saga Monkes, from MonkeMerits holder records." },
+  new_players: { name: "New Bounce players", source: "bounce", hint: "Wallets that played their first wallet-connected Bounce game this week. Not the same as first-time buyers." },
+  returning_players: { name: "Bounce players back from last week", source: "bounce", hint: "Wallets that played Bounce this week and also last week." },
+  shop_buyers: { name: "Bounce shop buyers", source: "bounce", hint: "Wallets that bought anything in the Bounce shop this week: characters, loot boxes or a season pass." },
+  lapsed_players: { name: "Lapsed Bounce players", source: "bounce", hint: "Played 3 or more times, but not in the last 30 days. Waiting for a source: not counted yet." },
+  creators: { name: "Studio creators", source: "bounce", hint: "People who completed a creation in Bounce Studio in the last 7 days. Waiting for a source: not counted yet." },
+};
 
 /** People in the audience we can link to their other accounts (Matrica, wallet). */
 function linkedLabel(audience: Audience): { text: string; title: string } {
@@ -178,10 +204,10 @@ export function AudienceBoard({
       <table className="w-full table-fixed text-xxs">
         <thead className="text-gray-400">
           <tr>
-            <th className="py-1 text-left font-normal">audience</th>
-            <th className="w-16 py-1 text-right font-normal">count</th>
-            <th className="w-16 py-1 text-right font-normal">vs last</th>
-            <th className="w-16 cursor-help py-1 text-right font-normal" title="Share of the audience linked to their other accounts (Matrica or wallet). Only linked people can be followed across products.">linked</th>
+            <th className="py-1 text-left font-normal">group</th>
+            <th className="w-16 py-1 text-right font-normal"><Hint align="right" text="How many people are in the group now. Hover a name for exactly what it counts.">count</Hint></th>
+            <th className="w-16 py-1 text-right font-normal"><Hint align="right" text="Change from the previous period.">vs last</Hint></th>
+            <th className="w-16 py-1 text-right font-normal"><Hint align="right" text="Share of the group we can tie to their other accounts (X ↔ wallet, via Matrica). Only linked people can be followed across Bounce, X and holdings.">linked</Hint></th>
           </tr>
         </thead>
         {grouped.filter((group) => group.rows.length > 0).map((group) => (
@@ -191,10 +217,13 @@ export function AudienceBoard({
               const waiting = audience.availability === "waiting" || (audience.count === null && audience.unknownLabel === "unknown");
               const linked = linkedLabel(audience);
               const delta = deltas?.[audience.id] ?? "-";
+              const shown = AUDIENCE_DISPLAY[audience.id] ?? { name: audience.name, source: "bounce" as Source, hint: audienceMeta(audience) };
               return (
                 <tr key={audience.id} className="border-t border-white/10">
-                  <td className="truncate py-[3px] text-gray-200">
-                    <span className="cursor-help" title={audienceMeta(audience)}>{audience.name}</span>
+                  <td className="py-[3px] text-gray-200">
+                    <Hint text={<><span className="block text-gray-400">{SOURCE_NAMES[shown.source]} · {audience.period}</span>{shown.hint}</>}>
+                      <span className="flex min-w-0 items-center gap-1.5"><SourceIcon source={shown.source} /><span className="truncate">{shown.name}</span></span>
+                    </Hint>
                   </td>
                   <td className="py-[3px] text-right tabular-nums text-white">
                     {waiting ? <span className="text-gray-600" title="waiting for source">–</span> : <span title={audience.count === null ? audience.unknownLabel : undefined}>{audience.count === null ? "–" : audience.count}</span>}
@@ -311,42 +340,49 @@ export function CrmAudiences() {
   const byId = useMemo(() => new Map((audiences ?? []).map((audience) => [audience.id, audience])), [audiences]);
   const nowWeek = bounce.funnel[0] ?? null;
   const previousWeek = bounce.funnel[1] ?? null;
-  const tiles = [
+  const latest = nowWeek ? `Week starting ${nowWeek.weekStart} (Monday, UTC)${nowWeek.partial ? ", so far" : ""}. ` : "";
+  const tiles: { label: string; source: Source; hint: string; value: number | null; delta: string }[] = [
     {
-      label: "active players",
-      hint: "Wallets that played Bounce this week (latest Bounce week).",
+      label: "players this week",
+      source: "bounce",
+      hint: `${latest}Wallets that played at least one Bounce game. Games played without a wallet connected aren't counted.`,
       value: nowWeek?.activeWalletPlayers ?? null,
       delta: statDelta(nowWeek?.activeWalletPlayers ?? null, previousWeek?.activeWalletPlayers ?? null),
     },
     {
-      label: "returning players",
-      hint: "Active wallets that also played the week before.",
+      label: "back from last week",
+      source: "bounce",
+      hint: `${latest}Players this week who also played the week before.`,
       value: nowWeek?.returningWalletPlayers ?? null,
       delta: statDelta(nowWeek?.returningWalletPlayers ?? null, previousWeek?.returningWalletPlayers ?? null),
     },
     {
-      label: "buyers",
-      hint: "Wallets with a Bounce shop, loot box or season pass purchase this week.",
+      label: "shop buyers",
+      source: "bounce",
+      hint: `${latest}Wallets that bought anything in the Bounce shop: characters, loot boxes or a season pass.`,
       value: nowWeek?.buyers ?? null,
       delta: statDelta(nowWeek?.buyers ?? null, previousWeek?.buyers ?? null),
     },
     {
-      label: "discord holders talking",
-      hint: "Holders (monke role) who posted in a counted Discord channel this week.",
+      label: "first-time shop buyers",
+      source: "bounce",
+      hint: `${latest}Shop buyers who had never bought anything in the Bounce shop before. Not Saga Monke marketplace sales.`,
+      value: nowWeek?.firstTimeBuyers ?? null,
+      delta: statDelta(nowWeek?.firstTimeBuyers ?? null, previousWeek?.firstTimeBuyers ?? null),
+    },
+    {
+      label: "holders chatting",
+      source: "discord",
+      hint: "Holders (monke role) who posted at least once in a counted Discord channel this week. Message text is never stored.",
       value: byId.get("discord_contributors")?.count ?? null,
       delta: "-",
     },
     {
-      label: "x advocates",
-      hint: "People with an eligible post about Saga Monkes on X this period (MonkeSignal).",
+      label: "X advocates",
+      source: "signal",
+      hint: "People who made an eligible post about Saga Monkes on X in the last 7 days, as found by MonkeSignal.",
       value: byId.get("advocates")?.count ?? null,
       delta: "-",
-    },
-    {
-      label: "first-time buyers",
-      hint: "Wallets whose first ever Bounce purchase was this week.",
-      value: nowWeek?.firstTimeBuyers ?? null,
-      delta: statDelta(nowWeek?.firstTimeBuyers ?? null, previousWeek?.firstTimeBuyers ?? null),
     },
   ];
 
@@ -389,7 +425,7 @@ export function CrmAudiences() {
 
       <div className="grid grid-cols-3 gap-2 xl:grid-cols-6">
         {tiles.map((tile) => (
-          <StatTile key={tile.label} label={tile.label} hint={tile.hint} value={tile.value === null ? "–" : String(tile.value)} delta={tile.delta} />
+          <StatTile key={tile.label} label={tile.label} hint={tile.hint} source={tile.source} value={tile.value === null ? "–" : String(tile.value)} delta={tile.delta} />
         ))}
       </div>
 
@@ -399,7 +435,7 @@ export function CrmAudiences() {
 
           <details className="border border-white/15 p-2">
             <summary className="flex cursor-pointer items-center justify-between text-xxs">
-              <span className="text-xs font-semibold lowercase">discord counting</span>
+              <span className="flex items-center gap-1.5 text-xs font-semibold lowercase"><SourceIcon source="discord" />discord counting</span>
               <span className={savedMode ? "text-monke-green" : "text-amber-300"}>{savedMode ? "on" : "off"} · settings</span>
             </summary>
             <div className="mt-2 grid gap-3 text-xxs md:grid-cols-2">
