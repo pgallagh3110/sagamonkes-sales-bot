@@ -490,6 +490,7 @@ export function discordAudiences(input: {
   previous: string[] | null;
   now: Date;
   waitingCoverage?: string;
+  unavailableReason?: string | null;
 }): Audience[] {
   const period = periodWindow(input.now);
   const waiting = input.waitingCoverage ?? "off until a mode is saved";
@@ -521,6 +522,7 @@ export function discordAudiences(input: {
     ];
   }
   if (!input.current || !input.previous) {
+    const reason = input.unavailableReason ? `unavailable: ${input.unavailableReason}` : "unavailable";
     return [
       audience({
         id: "discord_contributors",
@@ -529,8 +531,9 @@ export function discordAudiences(input: {
         period: period.label,
         count: null,
         unknownCount: null,
+        unknownLabel: reason,
         availability: "live",
-        coverage: "Discord counts are unavailable",
+        coverage: reason,
       }),
       audience({
         id: "returning_contributors",
@@ -539,8 +542,9 @@ export function discordAudiences(input: {
         period: period.label,
         count: null,
         unknownCount: null,
+        unknownLabel: reason,
         availability: "live",
-        coverage: "Discord counts are unavailable",
+        coverage: reason,
       }),
     ];
   }

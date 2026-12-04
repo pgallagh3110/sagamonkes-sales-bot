@@ -52,6 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         previous: discord.previous,
         now,
         waitingCoverage: discord.waitingCoverage,
+        unavailableReason: discord.unavailableReason,
       }),
     ],
     discordMode: discord.mode,

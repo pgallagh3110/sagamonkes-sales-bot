@@ -19,7 +19,7 @@ async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function countLabel(audience: Audience): string {
-  if (audience.count === null && (audience.unknownLabel === "not yet" || audience.unknownLabel === "unavailable")) {
+  if (audience.count === null && (audience.unknownLabel === "not yet" || audience.unknownLabel.startsWith("unavailable"))) {
     return audience.unknownLabel;
   }
   if (audience.count === null) return audience.availability === "waiting" ? "waiting for source" : "unknown";
@@ -347,6 +347,9 @@ export function CrmAudiences() {
           <StatTile key={tile.label} label={tile.label} value={tile.value === null ? "-" : String(tile.value)} delta={tile.delta} />
         ))}
       </div>
+      <p className="mt-2 text-xxs text-gray-400">
+        Weekly tiles: active/returning/buyers/first-time come from the latest Bounce week; Discord holder contributors are unique holders counted by Mechamonke this week; X advocates are unique eligible MonkeSignal posters this week.
+      </p>
 
       <div className="mt-3 grid gap-3 xl:grid-cols-2 xl:items-start">
         <div>

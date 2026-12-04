@@ -160,6 +160,7 @@ export async function loadDiscord(client: MongoClient): Promise<{
   current: string[] | null;
   previous: string[] | null;
   waitingCoverage: string;
+  unavailableReason: string | null;
 }> {
   const settings = await client.db().collection("crm_settings").findOne({ _id: "discord-channels" as never });
   const mode = cleanDiscordMode(settings?.mode);
@@ -174,13 +175,15 @@ export async function loadDiscord(client: MongoClient): Promise<{
       ? "off until channels are chosen"
       : "off until a mode is saved";
   const enabled = Boolean(holderRoleId) && (mode === "except" || (mode === "only" && channelIds.length > 0));
-  if (!enabled) return { enabled: false, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage };
+  if (!enabled) {
+    return { enabled: false, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage, unavailableReason: null };
+  }
   try {
     const now = new Date();
     const current = weekStart(now);
     const previous = weekStart(new Date(current.getTime() - 7 * 24 * 60 * 60 * 1000));
     const rows = await client
-      .db("mechamonke")
+      .db()
       .collection("discord_weekly")
       .find({ week: { $in: [current.toISOString().slice(0, 10), previous.toISOString().slice(0, 10)] } })
       .project({ userId: 1, week: 1, count: 1 })
@@ -192,15 +195,25 @@ export async function loadDiscord(client: MongoClient): Promise<{
       if (row.week === current.toISOString().slice(0, 10)) currentIds.add(row.userId);
       if (row.week === previous.toISOString().slice(0, 10)) previousIds.add(row.userId);
     }
-    return { enabled: true, mode, channelIds, holderRoleId, current: [...currentIds], previous: [...previousIds], waitingCoverage };
-  } catch {
-    return { enabled: true, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage };
+    return {
+      enabled: true,
+      mode,
+      channelIds,
+      holderRoleId,
+      current: [...currentIds],
+      previous: [...previousIds],
+      waitingCoverage,
+      unavailableReason: null,
+    };
+  } catch (error) {
+    const name = error instanceof Error && error.name ? error.name : "ReadError";
+    return { enabled: true, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage, unavailableReason: name };
   }
 }
 
 export async function loadDiscordChannelChoices(client: MongoClient): Promise<DiscordChannelChoice[] | null> {
   try {
-    const doc = await client.db("mechamonke").collection("discord_channel_directory").findOne({ _id: "guild" as never });
+    const doc = await client.db().collection("discord_channel_directory").findOne({ _id: "guild" as never });
     if (!doc || !Array.isArray(doc.channels)) return [];
     return doc.channels.flatMap((channel: { id?: unknown; name?: unknown; kind?: unknown }) => {
       if (typeof channel?.id !== "string" || !/^\d{17,20}$/.test(channel.id)) return [];
@@ -222,7 +235,7 @@ export interface DiscordWeekTotal {
 export async function loadDiscordHistory(client: MongoClient): Promise<DiscordWeekTotal[] | null> {
   try {
     const rows = await client
-      .db("mechamonke")
+      .db()
       .collection("discord_weekly_totals")
       .find({})
       .project({ _id: 0, week: 1, contributors: 1, returning: 1, messages: 1 })
