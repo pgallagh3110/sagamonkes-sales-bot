@@ -183,8 +183,37 @@ export function decisionFailure(input: { code?: string; message?: string }): str
   return input.message || "The decision could not be sent.";
 }
 
-export function queueAfterDecision<T extends { caseId: string }>(queue: T[], caseId: string, state: string): T[] {
-  if (state === "pending_review") return queue;
+export const REVIEW_VIEWS = [
+  { id: "pending_review", label: "needs a decision" },
+  { id: "needs_information", label: "needs information" },
+  { id: "approved_active,approved_pending_registry", label: "approved" },
+  { id: "rejected", label: "not approved" },
+  { id: "revoked", label: "revoked" },
+  { id: "resolved_official,resolved_existing", label: "already recognised" },
+  { id: "withdrawn,expired", label: "closed" },
+] as const;
+
+export function submittedInRange(submittedAt: string, from?: string, to?: string): boolean {
+  const time = Date.parse(submittedAt);
+  if (Number.isNaN(time)) return false;
+  if (from) {
+    const start = Date.parse(from);
+    if (!Number.isNaN(start) && time < start) return false;
+  }
+  if (to) {
+    const end = Date.parse(to.length === 10 ? `${to}T23:59:59.999Z` : to);
+    if (!Number.isNaN(end) && time > end) return false;
+  }
+  return true;
+}
+
+export function queueAfterDecision<T extends { caseId: string }>(
+  queue: T[],
+  caseId: string,
+  state: string,
+  viewing = "pending_review",
+): T[] {
+  if (viewing.split(",").includes(state)) return queue;
   return queue.filter((item) => item.caseId !== caseId);
 }
 

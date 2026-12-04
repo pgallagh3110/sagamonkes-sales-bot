@@ -9,6 +9,7 @@ import {
   planCommunityReview,
   queueAfterDecision,
   reviewErrorMessage,
+  submittedInRange,
 } from "./communityReview.ts";
 
 const base = {
@@ -122,4 +123,10 @@ test("drops a decided case from the pending queue", () => {
   assert.deepEqual(queueAfterDecision(queue, "cc_done", "approved_active"), [{ caseId: "cc_keep", state: "pending_review" }]);
   assert.deepEqual(queueAfterDecision(queue, "cc_done", "revoked"), [{ caseId: "cc_keep", state: "pending_review" }]);
   assert.deepEqual(queueAfterDecision(queue, "cc_done", "pending_review"), queue);
+  assert.deepEqual(
+    queueAfterDecision(queue, "cc_done", "approved_active", "approved_active,approved_pending_registry"),
+    queue,
+  );
+  assert.equal(submittedInRange("2026-12-03T12:00:00.000Z", "2026-12-03", "2026-12-03"), true);
+  assert.equal(submittedInRange("2026-12-02T12:00:00.000Z", "2026-12-03", "2026-12-03"), false);
 });
