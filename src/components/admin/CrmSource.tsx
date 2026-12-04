@@ -19,14 +19,8 @@ export function SourceIcon({ source, className = "h-3 w-3" }: { source: Source; 
       // eslint-disable-next-line @next/next/no-img-element
       return <img src="/monke-logo.png" alt={label} title={label} className={`${className} shrink-0 object-contain`} />;
     case "bounce":
-      return (
-        <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-label={label}>
-          <title>{label}</title>
-          <circle cx="8" cy="5.5" r="4" fill="#f472b6" />
-          <path d="M2 14.5h12" stroke="#f472b6" strokeWidth="1.5" strokeLinecap="round" />
-          <path d="M5 11.5h6" stroke="#f472b6" strokeWidth="1" strokeLinecap="round" opacity="0.6" />
-        </svg>
-      );
+      // eslint-disable-next-line @next/next/no-img-element
+      return <img src="/bounce-icon.png" alt={label} title={label} className={`${className} shrink-0 object-contain`} />;
     case "merits":
       return (
         <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-label={label}>
