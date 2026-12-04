@@ -193,8 +193,8 @@ export async function loadDiscordChannelChoices(client: MongoClient): Promise<Di
     if (!doc || !Array.isArray(doc.channels)) return [];
     return doc.channels.flatMap((channel: { id?: unknown; name?: unknown; kind?: unknown }) => {
       if (typeof channel?.id !== "string" || !/^\d{17,20}$/.test(channel.id)) return [];
-      if (typeof channel.name !== "string" || !channel.name.trim()) return [];
-      return [{ id: channel.id, name: channel.name.trim(), kind: channel.kind === "voice" ? "voice" as const : "text" as const }];
+      if (typeof channel.name !== "string" || !channel.name.trim() || channel.kind === "voice") return [];
+      return [{ id: channel.id, name: channel.name.trim(), kind: "text" as const }];
     });
   } catch {
     return null;
