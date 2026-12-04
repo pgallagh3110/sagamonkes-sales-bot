@@ -170,6 +170,40 @@ export async function loadDiscord(client: MongoClient): Promise<{
   }
 }
 
+export interface DiscordWeekTotal {
+  week: string;
+  contributors: number;
+  returning: number;
+  messages: number;
+}
+
+export async function loadDiscordHistory(client: MongoClient): Promise<DiscordWeekTotal[] | null> {
+  try {
+    const rows = await client
+      .db("mechamonke")
+      .collection("discord_weekly_totals")
+      .find({})
+      .project({ _id: 0, week: 1, contributors: 1, returning: 1, messages: 1 })
+      .sort({ week: -1 })
+      .limit(52)
+      .toArray();
+    return rows.flatMap((row) => {
+      if (typeof row.week !== "string") return [];
+      if (typeof row.contributors !== "number" || typeof row.returning !== "number" || typeof row.messages !== "number") {
+        return [];
+      }
+      return [{
+        week: row.week,
+        contributors: row.contributors,
+        returning: row.returning,
+        messages: row.messages,
+      }];
+    });
+  } catch {
+    return null;
+  }
+}
+
 function weekStart(now: Date): Date {
   const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const monday = (date.getUTCDay() + 6) % 7;

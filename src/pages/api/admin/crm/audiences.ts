@@ -12,7 +12,7 @@ import {
   waitingBounce,
   waitingStudio,
 } from "../../../../../utils/crmAudiences";
-import { loadAdvocatePosts, loadCommunity, loadDiscord, loadHolders, loadSales } from "../../../../../utils/crmSources";
+import { loadAdvocatePosts, loadCommunity, loadDiscord, loadDiscordHistory, loadHolders, loadSales } from "../../../../../utils/crmSources";
 import { getClient } from "../../../../../utils/mongoConnect";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,12 +24,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const now = new Date();
   const since = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
   const client = await getClient();
-  const [advocates, holders, sales, community, discord] = await Promise.all([
+  const [advocates, holders, sales, community, discord, discordHistory] = await Promise.all([
     loadAdvocatePosts(),
     loadHolders(client),
     loadSales(client, since),
     loadCommunity(admin.discordId),
     loadDiscord(client),
+    loadDiscordHistory(client),
   ]);
 
   return res.status(200).json({
@@ -45,5 +46,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ...discordAudiences({ enabled: discord.enabled, current: discord.current, previous: discord.previous, now }),
     ],
     discordChannels: discord.channelIds,
+    discordHistory,
   });
 }

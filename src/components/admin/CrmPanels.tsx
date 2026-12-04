@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Audience } from "../../../utils/crmAudiences";
+import type { DiscordWeekTotal } from "../../../utils/crmSources";
 import type { InboxItem } from "../../../utils/crmInbox";
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -92,15 +93,17 @@ export function InboxBoard({
 
 export function CrmAudiences() {
   const [audiences, setAudiences] = useState<Audience[] | null>(null);
+  const [history, setHistory] = useState<DiscordWeekTotal[] | null>(null);
   const [channels, setChannels] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    adminApi<{ audiences: Audience[]; discordChannels: string[] }>("/api/admin/crm/audiences")
+    adminApi<{ audiences: Audience[]; discordChannels: string[]; discordHistory: DiscordWeekTotal[] | null }>("/api/admin/crm/audiences")
       .then((body) => {
         setAudiences(body.audiences);
         setChannels(body.discordChannels.join(", "));
+        setHistory(Array.isArray(body.discordHistory) ? body.discordHistory : null);
       })
       .catch((reason: Error) => setError(reason.message));
   }, []);
@@ -130,6 +133,7 @@ export function CrmAudiences() {
       {error && <p className="mt-3 text-xxs text-red-300">{error}</p>}
       <div className="mt-4 max-w-xl border border-white/15 p-3">
         <p className="text-xxs text-gray-400">Discord channels to count. Empty means nothing is recorded.</p>
+        <p className="mt-2 text-xxs text-gray-500">Threads are not counted. Choose public channels only.</p>
         <input
           className="mt-2 w-full border border-white/20 bg-transparent px-2 py-1 text-xxs text-white"
           value={channels}
@@ -138,6 +142,16 @@ export function CrmAudiences() {
         />
         <button type="button" className="monke-button mt-2" onClick={saveChannels}>save channels</button>
         {saved && <p className="mt-2 text-xxs text-gray-300">{saved}</p>}
+        {history && history.length > 0 && (
+          <div className="mt-3 border-t border-white/10 pt-3">
+            <p className="text-xxs text-gray-400">older weeks</p>
+            {history.map((week) => (
+              <p key={week.week} className="mt-1 text-xxs text-gray-300">
+                {week.week}: {week.contributors} contributors, {week.returning} returning, {week.messages} messages
+              </p>
+            ))}
+          </div>
+        )}
       </div>
       <div className="mt-4">
         {audiences ? <AudienceBoard audiences={audiences} /> : <p className="text-xxs text-gray-400">loading audiences…</p>}
