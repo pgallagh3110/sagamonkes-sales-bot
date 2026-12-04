@@ -559,12 +559,14 @@ function SignalCampaigns() {
 
 function SignalCostsJobs() {
   const [usage, setUsage] = useState<any[]>([]);
+  const [notices, setNotices] = useState<string[]>([]);
+  const [testAlert, setTestAlert] = useState<string | null>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [preview, setPreview] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     Promise.all([
-      signalApi<{ usage: any[] }>("usage?period=month"),
+      signalApi<{ usage: any[]; notices?: string[] }>("usage?period=month"),
       signalApi<{ jobs: any[] }>("jobs"),
     ])
       .then(([usageResult, jobResult]) => {
@@ -572,11 +574,32 @@ function SignalCostsJobs() {
           throw new Error(UNREACHABLE);
         }
         setUsage(usageResult.usage);
+        setNotices(
+          Array.isArray(usageResult.notices)
+            ? usageResult.notices.filter((notice) => typeof notice === "string")
+            : [],
+        );
         setJobs(jobResult.jobs);
       })
       .catch((value) => setError(value.message));
   }, []);
   useEffect(load, [load]);
+
+  const sendTestAlert = async () => {
+    setTestAlert(null);
+    try {
+      const result = await signalApi<{ state?: string }>("alerts/test", { method: "POST", body: "{}" });
+      const copy: Record<string, string> = {
+        sent: "Test alert sent.",
+        not_configured: "Spend alerts are not configured.",
+        failed: "The test alert failed.",
+        limited: "A test alert was already sent this minute.",
+      };
+      setTestAlert(copy[result.state ?? ""] ?? "The test alert failed.");
+    } catch {
+      setTestAlert("The test alert failed.");
+    }
+  };
 
   const createPreview = async () => {
     try {
@@ -614,6 +637,13 @@ function SignalCostsJobs() {
   return (
     <div className="space-y-4">
       {error && <Message tone="bad">{error}</Message>}
+      {notices.map((notice) => (
+        <Message key={notice} tone="warn">{notice}</Message>
+      ))}
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={sendTestAlert} className="monke-button">Send test alert</button>
+        {testAlert && <p className="text-xxs text-gray-300">{testAlert}</p>}
+      </div>
       <Message tone="warn">
         Local usage excludes direct provider clients, MCP, and provider-side
         monitors. A local cap is not the total account spend.

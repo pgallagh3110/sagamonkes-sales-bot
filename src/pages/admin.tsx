@@ -11,6 +11,8 @@ import {
   MonkeSignalView,
 } from "../components/admin/MonkeSignalPanels";
 import { CommunityApprovals } from "../components/admin/CommunityApprovals";
+import { StrategyGrowth } from "../components/admin/StrategyGrowth";
+import { CrmAudiences, CrmInbox } from "../components/admin/CrmPanels";
 import { listedTraitValue } from "../../utils/traits";
 
 // Saga Monkes control panel. Same shell as MonkeSignal: pixel wordmark, Sora text.
@@ -49,7 +51,7 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community";
+type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community" | "growth" | "audiences" | "inbox";
 
 // The side menu: one section per app. A new page is one more line here.
 const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] = [
@@ -57,6 +59,7 @@ const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] =
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
   { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
   { title: "mechamonke", tabs: [{ id: "weekly", label: "weekly post" }, { id: "alerts", label: "alerts" }] },
+  { title: "strategy", tabs: [{ id: "growth", label: "growth" }, { id: "audiences", label: "audiences" }, { id: "inbox", label: "inbox" }] },
   { title: "monkesignal", tabs: [
     { id: "signal-overview", label: "overview & health" },
     { id: "signal-activity", label: "activity review" },
@@ -314,6 +317,9 @@ function Dashboard() {
       {tab === "docs" && <ApiDocsPanel />}
       {tab.startsWith("signal-") && tab !== "signal-community" && <MonkeSignalAdminPanel view={tab as MonkeSignalView} title={title} />}
       {tab === "signal-community" && <CommunityApprovals />}
+      {tab === "growth" && <StrategyGrowth />}
+      {tab === "audiences" && <CrmAudiences />}
+      {tab === "inbox" && <CrmInbox />}
       {tab === "alerts" &&
         (overview ? (
           <div className="max-w-2xl">

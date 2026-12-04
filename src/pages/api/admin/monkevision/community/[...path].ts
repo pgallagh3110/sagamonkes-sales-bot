@@ -28,7 +28,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    return res.status(502).json({ error: "Community review service is unavailable" });
+    return res.status(502).json({
+      error: "MonkeVision is unavailable. Try again later.",
+      code: "unavailable",
+    });
   }
 
   if (plan.image) {

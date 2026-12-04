@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REVIEW_CACHE_CONTROL, markSelfReview, planCommunityReview, reviewErrorMessage } from "./communityReview.ts";
+import {
+  REVIEW_CACHE_CONTROL,
+  decisionBusyLabel,
+  decisionFailure,
+  decisionSuccess,
+  markSelfReview,
+  planCommunityReview,
+  queueAfterDecision,
+  reviewErrorMessage,
+  submittedInRange,
+} from "./communityReview.ts";
 
 const base = {
   actorId: "discord-reviewer",
@@ -85,6 +95,38 @@ test("maps reviewer errors into plain words", () => {
   assert.equal(reviewErrorMessage(403, "not_reviewer"), "You are not a community reviewer.");
   assert.equal(reviewErrorMessage(403, "self_review"), "Your partner must review this");
   assert.equal(reviewErrorMessage(403, "owner_required"), "Only the owner can decide this case.");
-  assert.equal(reviewErrorMessage(409, "stale_revision"), "This case changed. Reload it and try again.");
+  assert.equal(reviewErrorMessage(409, "stale_revision"), "Someone else changed this case; reload");
+  assert.equal(reviewErrorMessage(502, "unavailable"), "MonkeVision is unavailable. Try again later.");
   assert.equal(reviewErrorMessage(403, "something_else"), null);
+});
+
+test("says what a community decision did, in plain words", () => {
+  assert.equal(decisionSuccess("approve_tribute", "approved_active"), "Approved. This Community Monke is now recognised.");
+  assert.equal(decisionSuccess("approve_custom", "approved_pending_registry"), "Approved. This Community Monke is being registered.");
+  assert.equal(decisionSuccess("revoke", "revoked"), "Revoked. This artwork is no longer recognised.");
+  assert.equal(decisionSuccess("reject", "rejected"), "Rejected. This application will not be recognised.");
+  assert.equal(decisionSuccess("request_information", "needs_information"), "Information requested. The applicant can answer from their status page.");
+  assert.equal(decisionSuccess("escalate", "pending_review"), "Escalated. Only the owner can decide this case.");
+  assert.equal(decisionBusyLabel("approve_tribute"), "approving…");
+  assert.equal(decisionBusyLabel("revoke"), "revoking…");
+});
+
+test("names a failed decision without hiding the reason", () => {
+  assert.equal(decisionFailure({ code: "stale_revision" }), "Someone else changed this case; reload");
+  assert.equal(decisionFailure({ code: "self_review" }), "Your partner must review this");
+  assert.equal(decisionFailure({ code: "unavailable" }), "MonkeVision is unavailable. Try again later.");
+  assert.equal(decisionFailure({ message: "Community review service is unavailable" }), "MonkeVision is unavailable. Try again later.");
+});
+
+test("drops a decided case from the pending queue", () => {
+  const queue = [{ caseId: "cc_keep", state: "pending_review" }, { caseId: "cc_done", state: "pending_review" }];
+  assert.deepEqual(queueAfterDecision(queue, "cc_done", "approved_active"), [{ caseId: "cc_keep", state: "pending_review" }]);
+  assert.deepEqual(queueAfterDecision(queue, "cc_done", "revoked"), [{ caseId: "cc_keep", state: "pending_review" }]);
+  assert.deepEqual(queueAfterDecision(queue, "cc_done", "pending_review"), queue);
+  assert.deepEqual(
+    queueAfterDecision(queue, "cc_done", "approved_active", "approved_active,approved_pending_registry"),
+    queue,
+  );
+  assert.equal(submittedInRange("2026-12-03T12:00:00.000Z", "2026-12-03", "2026-12-03"), true);
+  assert.equal(submittedInRange("2026-12-02T12:00:00.000Z", "2026-12-03", "2026-12-03"), false);
 });

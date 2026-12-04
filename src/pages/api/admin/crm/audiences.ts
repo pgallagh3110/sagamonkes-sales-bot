@@ -1,0 +1,51 @@
+import type { NextApiRequest, NextApiResponse } from "next";
+import { requireAdmin } from "../../../../../utils/adminAuth";
+import {
+  advocateAudiences,
+  approvedCommunity,
+  bounceAudiences,
+  collectorBands,
+  discordAudiences,
+  firstTimeBuyers,
+  holderAdvocateAudience,
+  studioAudiences,
+  waitingBounce,
+  waitingStudio,
+} from "../../../../../utils/crmAudiences";
+import { loadAdvocatePosts, loadCommunity, loadDiscord, loadDiscordHistory, loadHolders, loadSales } from "../../../../../utils/crmSources";
+import { getClient } from "../../../../../utils/mongoConnect";
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== "GET") return res.status(405).json({ error: "Method Not Allowed" });
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  res.setHeader("Cache-Control", "no-store");
+
+  const now = new Date();
+  const since = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+  const client = await getClient();
+  const [advocates, holders, sales, community, discord, discordHistory] = await Promise.all([
+    loadAdvocatePosts(),
+    loadHolders(client),
+    loadSales(client, since),
+    loadCommunity(admin.discordId),
+    loadDiscord(client),
+    loadDiscordHistory(client),
+  ]);
+
+  return res.status(200).json({
+    ruleVersion: "crm-audiences-v1",
+    audiences: [
+      ...advocateAudiences({ posts: advocates.posts, holders, now }),
+      holderAdvocateAudience({ posts: advocates.posts, holders, now }),
+      firstTimeBuyers({ sales: sales.sales, missingBuyer: sales.missingBuyer, now }),
+      ...collectorBands(holders, now),
+      approvedCommunity(community.cases, now),
+      ...bounceAudiences({ ...waitingBounce, now }),
+      ...studioAudiences({ ...waitingStudio, now }),
+      ...discordAudiences({ enabled: discord.enabled, current: discord.current, previous: discord.previous, now }),
+    ],
+    discordChannels: discord.channelIds,
+    discordHistory,
+  });
+}

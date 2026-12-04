@@ -1,6 +1,15 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { REJECTION_CODES } from "../../../utils/communityReview";
+import {
+  REJECTION_CODES,
+  decisionBusyLabel,
+  decisionFailure,
+  decisionSuccess,
+  queueAfterDecision,
+  REVIEW_VIEWS,
+  submittedInRange,
+  type ReviewAction,
+} from "../../../utils/communityReview";
 
 interface QueueItem {
   caseId: string;
@@ -60,7 +69,12 @@ const ACTIONS = [
   ["request_information", "request information"],
   ["reject", "reject"],
   ["escalate", "escalate"],
-] as const;
+] as const satisfies ReadonlyArray<readonly [ReviewAction, string]>;
+
+interface DecisionBanner {
+  tone: "success" | "error";
+  text: string;
+}
 
 class ReviewError extends Error {
   code?: string;
@@ -102,16 +116,26 @@ export function CommunityApprovals() {
   const [reasonCode, setReasonCode] = useState<(typeof REJECTION_CODES)[number]>("unrelated_art");
   const [parentToken, setParentToken] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [banner, setBanner] = useState<DecisionBanner | null>(null);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState("pending_review");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const keys = useRef<Record<string, string>>({});
 
+  useEffect(() => {
+    if (!banner) return;
+    const timer = window.setTimeout(() => setBanner(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [banner]);
+
   const loadQueue = useCallback(async (after?: string) => {
-    const params = new URLSearchParams({ state: "pending_review", limit: "20" });
+    const params = new URLSearchParams({ state: statusFilter, limit: "50" });
     if (after) params.set("after", after);
     const page = await reviewApi<QueuePage>(`applications?${params.toString()}`);
     setQueue((current) => (after ? [...current, ...page.applications] : page.applications));
     setNextAfter(page.nextAfter);
-  }, []);
+  }, [statusFilter]);
 
   const loadCase = useCallback(async (caseId: string) => {
     setDetail(await reviewApi<CaseDetail>(`applications/${caseId}`));
@@ -137,7 +161,7 @@ export function CommunityApprovals() {
 
   const openCase = async (caseId: string) => {
     setSelected(caseId);
-    setNotice(null);
+    setBanner(null);
     setError(null);
     try {
       await loadCase(caseId);
@@ -154,19 +178,21 @@ export function CommunityApprovals() {
 
   const decide = async (action: (typeof ACTIONS)[number][0]) => {
     if (!detail) return;
+    if (pendingAction) return;
     if (detail.selfReview) {
-      setError("Your partner must review this");
+      setBanner({ tone: "error", text: "Your partner must review this" });
       return;
     }
     if (!reason.trim()) {
-      setError("Write a reason before sending a decision.");
+      setBanner({ tone: "error", text: "Write a reason before sending a decision." });
       return;
     }
     if (action === "approve_custom" && parentToken && !/^\d{1,6}$/.test(parentToken)) {
-      setError("A parent token is a Saga token number.");
+      setBanner({ tone: "error", text: "A parent token is a Saga token number." });
       return;
     }
-    setError(null);
+    setBanner(null);
+    setPendingAction(action);
     const idempotencyKey = keyFor(action);
     try {
       const result = await reviewApi<CaseDetail>(`applications/${detail.caseId}/decision`, {
@@ -181,25 +207,34 @@ export function CommunityApprovals() {
         }),
       });
       delete keys.current[`${detail.caseId}:${action}`];
-      setNotice(result.state === "approved_pending_registry" ? "approved, registering…" : `Decision recorded: ${result.state.replaceAll("_", " ")}.`);
       setDetail(result);
-      await loadQueue();
+      setQueue((current) => queueAfterDecision(current, detail.caseId, result.state, statusFilter));
+      setBanner({ tone: "success", text: decisionSuccess(action, result.state) });
+      try {
+        await loadQueue();
+      } catch {
+        // The decision is already saved. The pending list was updated locally.
+      }
     } catch (value) {
       const failure = value instanceof ReviewError ? value : new ReviewError("The decision could not be sent.");
-      setError(failure.message);
+      setBanner({ tone: "error", text: decisionFailure(failure) });
       if (failure.code === "stale_revision") {
         delete keys.current[`${detail.caseId}:${action}`];
         await loadCase(detail.caseId);
       }
+    } finally {
+      setPendingAction(null);
     }
   };
 
   const revoke = async () => {
-    if (!detail?.communityAssetId) return;
+    if (!detail?.communityAssetId || pendingAction) return;
     if (!reason.trim()) {
-      setError("Write a reason before revoking an approval.");
+      setBanner({ tone: "error", text: "Write a reason before revoking an approval." });
       return;
     }
+    setBanner(null);
+    setPendingAction("revoke");
     const idempotencyKey = keyFor("revoke");
     try {
       const result = await reviewApi<CaseDetail>(`assets/${detail.communityAssetId}/revoke`, {
@@ -208,19 +243,24 @@ export function CommunityApprovals() {
       });
       delete keys.current[`${detail.caseId}:revoke`];
       setDetail(result);
-      setNotice("Approval revoked.");
+      setQueue((current) => queueAfterDecision(current, detail.caseId, result.state || "revoked", statusFilter));
+      setBanner({ tone: "success", text: decisionSuccess("revoke", result.state || "revoked") });
     } catch (value) {
-      setError(value instanceof Error ? value.message : "The approval could not be revoked.");
+      const failure = value instanceof ReviewError ? value : new ReviewError("The approval could not be revoked.");
+      setBanner({ tone: "error", text: decisionFailure(failure) });
+    } finally {
+      setPendingAction(null);
     }
   };
+
+  const visible = queue.filter((item) => submittedInRange(item.submittedAt, fromDate, toDate));
 
   return (
     <div className="space-y-4">
       <p className="border-2 border-amber-300 p-3 text-xxs text-amber-300">
         Decisions are sent to MonkeVision as the signed-in reviewer. The review key stays on the server.
       </p>
-      {error && <p className="border-2 border-red-400 p-3 text-xxs text-red-300">{error}</p>}
-      {notice && <p className="border-2 border-monke-green p-3 text-xxs text-monke-green">{notice}</p>}
+      {error && <p className="border-2 border-red-400 p-3 text-xs text-red-300" role="alert">{error}</p>}
       <div className="grid gap-3 sm:grid-cols-3">
         {[
           ["queue", metrics ? String(metrics.queue) : "…"],
@@ -233,29 +273,70 @@ export function CommunityApprovals() {
           </div>
         ))}
       </div>
-      <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">
-        <Box title="queue, oldest first">
-          <ul className="space-y-2">
-            {queue.map((item) => (
-              <li key={item.caseId}>
-                <button onClick={() => void openCase(item.caseId)} className="w-full border border-gray-700 p-2 text-left text-xxs hover:border-white">
-                  <span className="block font-bold">{item.requestType}</span>
-                  <span className="block text-gray-400">{new Date(item.submittedAt).toLocaleString()}</span>
-                  {item.selfReview && <span className="mt-1 block font-bold text-amber-300">Your partner must review this</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {queue.length === 0 && <p className="text-xxs text-gray-400">No cases are waiting.</p>}
-          {nextAfter && (
-            <button onClick={() => void loadQueue(nextAfter).catch((value) => setError(value.message))} className="monke-button mt-3">
-              older cases
-            </button>
-          )}
-        </Box>
-        {detail && (
+      <Box title="submissions">
+        <div className="mb-3 flex flex-wrap gap-3 text-xxs">
+          <label className="grid gap-1">
+            status
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="border border-gray-700 bg-monke-bg px-2 py-1">
+              {REVIEW_VIEWS.map((view) => <option key={view.id} value={view.id}>{view.label}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1">
+            from
+            <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} className="border border-gray-700 bg-monke-bg px-2 py-1" />
+          </label>
+          <label className="grid gap-1">
+            to
+            <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} className="border border-gray-700 bg-monke-bg px-2 py-1" />
+          </label>
+        </div>
+        <div className="max-h-80 overflow-auto border border-gray-700">
+          <table className="w-full border-collapse text-xxs">
+            <thead className="sticky top-0 bg-monke-bg">
+              <tr>
+                <th className="p-2 text-left">submitted</th>
+                <th className="p-2 text-left">type</th>
+                <th className="p-2 text-left">status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.length === 0 ? (
+                <tr><td className="p-2 text-gray-400" colSpan={3}>No cases in this view.</td></tr>
+              ) : visible.map((item) => (
+                <tr key={item.caseId} className={item.caseId === selected ? "bg-monke-card" : undefined}>
+                  <td className="border-t border-gray-800 p-2">
+                    <button type="button" onClick={() => void openCase(item.caseId)} className="underline">
+                      {new Date(item.submittedAt).toLocaleString()}
+                    </button>
+                  </td>
+                  <td className="border-t border-gray-800 p-2">{item.requestType.replaceAll("_", " ")}</td>
+                  <td className="border-t border-gray-800 p-2">{item.state.replaceAll("_", " ")}{item.selfReview ? " · partner review" : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {nextAfter && (
+          <button onClick={() => void loadQueue(nextAfter).catch((value) => setError(value instanceof Error ? value.message : "Could not load older cases."))} className="monke-button mt-3">
+            older cases
+          </button>
+        )}
+      </Box>
+      {detail && (
           <div className="space-y-4">
+            {banner && (
+              <p
+                role="status"
+                className={`flex items-start justify-between gap-3 border-2 p-3 text-xs font-bold ${banner.tone === "error" ? "border-red-400 text-red-300" : "border-monke-green text-monke-green"}`}
+              >
+                <span>{banner.text}</span>
+                <button type="button" onClick={() => setBanner(null)} className="text-xms underline">dismiss</button>
+              </p>
+            )}
             <Box title={`case ${detail.caseId}`}>
+              <p className="mb-3">
+                <span className="inline-block border-2 border-white px-2 py-1 text-xs font-bold">{detail.state.replaceAll("_", " ")}</span>
+              </p>
               {detail.selfReview && (
                 <p className="mb-3 border-2 border-amber-300 p-3 text-xs font-bold text-amber-300">Your partner must review this</p>
               )}
@@ -324,16 +405,28 @@ export function CommunityApprovals() {
               </label>
               <div className="mt-4 flex flex-wrap gap-2">
                 {ACTIONS.map(([action, label]) => (
-                  <button key={action} onClick={() => void decide(action)} className="monke-button" disabled={detail.selfReview}>{label}</button>
+                  <button
+                    key={action}
+                    onClick={() => void decide(action)}
+                    className="monke-button"
+                    disabled={detail.selfReview || pendingAction !== null}
+                  >
+                    {pendingAction === action ? decisionBusyLabel(action) : label}
+                  </button>
                 ))}
                 {detail.communityAssetId && (
-                  <button onClick={() => void revoke()} className="monke-button border-red-400 text-red-300">revoke approval</button>
+                  <button
+                    onClick={() => void revoke()}
+                    className="monke-button border-red-400 text-red-300"
+                    disabled={pendingAction !== null}
+                  >
+                    {pendingAction === "revoke" ? "revoking…" : "revoke approval"}
+                  </button>
                 )}
               </div>
             </Box>
           </div>
         )}
-      </div>
     </div>
   );
 }
