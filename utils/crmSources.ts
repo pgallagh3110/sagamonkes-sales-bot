@@ -136,9 +136,14 @@ export async function loadCommunity(actorId: string): Promise<{ cases: Community
 }
 
 export type DiscordCountMode = "except" | "only";
+export const HOLDER_ROLE_ID_DEFAULT = "1195572181724303461";
 
 export function cleanDiscordMode(value: unknown): DiscordCountMode | null {
   return value === "except" || value === "only" ? value : null;
+}
+
+export function cleanDiscordRoleId(value: unknown): string | null {
+  return typeof value === "string" && /^\d{17,20}$/.test(value) ? value : null;
 }
 
 export interface DiscordChannelChoice {
@@ -151,19 +156,25 @@ export async function loadDiscord(client: MongoClient): Promise<{
   enabled: boolean;
   mode: DiscordCountMode | null;
   channelIds: string[];
+  holderRoleId: string | null;
   current: string[] | null;
   previous: string[] | null;
   waitingCoverage: string;
 }> {
   const settings = await client.db().collection("crm_settings").findOne({ _id: "discord-channels" as never });
   const mode = cleanDiscordMode(settings?.mode);
+  const holderRoleId = cleanDiscordRoleId(settings?.holderRoleId);
   const stored = settings?.channelIds;
   const channelIds = Array.isArray(stored)
     ? stored.filter((id: unknown): id is string => typeof id === "string")
     : [];
-  const waitingCoverage = mode === "only" ? "off until channels are chosen" : "off until a mode is saved";
-  const enabled = mode === "except" || (mode === "only" && channelIds.length > 0);
-  if (!enabled) return { enabled: false, mode, channelIds, current: null, previous: null, waitingCoverage };
+  const waitingCoverage = !holderRoleId
+    ? "off until a holder role is saved"
+    : mode === "only"
+      ? "off until channels are chosen"
+      : "off until a mode is saved";
+  const enabled = Boolean(holderRoleId) && (mode === "except" || (mode === "only" && channelIds.length > 0));
+  if (!enabled) return { enabled: false, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage };
   try {
     const now = new Date();
     const current = weekStart(now);
@@ -181,9 +192,9 @@ export async function loadDiscord(client: MongoClient): Promise<{
       if (row.week === current.toISOString().slice(0, 10)) currentIds.add(row.userId);
       if (row.week === previous.toISOString().slice(0, 10)) previousIds.add(row.userId);
     }
-    return { enabled: true, mode, channelIds, current: [...currentIds], previous: [...previousIds], waitingCoverage };
+    return { enabled: true, mode, channelIds, holderRoleId, current: [...currentIds], previous: [...previousIds], waitingCoverage };
   } catch {
-    return { enabled: true, mode, channelIds, current: null, previous: null, waitingCoverage };
+    return { enabled: true, mode, channelIds, holderRoleId, current: null, previous: null, waitingCoverage };
   }
 }
 
