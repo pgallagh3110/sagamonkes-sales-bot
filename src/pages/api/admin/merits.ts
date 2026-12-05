@@ -7,10 +7,12 @@ export const dynamic = "force-dynamic";
 // MonkeMerits updates (monkemerits → updates tab).
 //   GET                   the update job's status (merits_status, written by
 //                         merits-back) and leaderboard totals
-//   POST { job }          start "all" (full update) or "leaderboard" (just
-//                         recalculate scores) on merits-back. Needs
-//                         MERITS_BACK_URL and MERITS_UPDATE_SECRET.
-const JOBS: Record<string, string> = { all: "/update/all", leaderboard: "/update/leaderboard" };
+//   POST { job }          start "all" (full update), "leaderboard" (just
+//                         recalculate scores) or "full-check" (a full update
+//                         that asks Matrica about every Seeker wallet, before
+//                         an airdrop) on merits-back. Needs MERITS_BACK_URL
+//                         and MERITS_UPDATE_SECRET.
+const JOBS: Record<string, string> = { all: "/update/all", leaderboard: "/update/leaderboard", "full-check": "/update/full-check" };
 
 const backUrl = () => (process.env.MERITS_BACK_URL ?? "").trim().replace(/\/$/, "");
 const secret = () => (process.env.MERITS_UPDATE_SECRET ?? "").trim();
@@ -24,20 +26,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === "GET") {
     const merits = db.collection("meritsmerits");
-    const [status, holders, scored, linked, verified, top] = await Promise.all([
+    const seekers = db.collection("meritsseekers");
+    const [status, holders, scored, linked, verified, top, seekerCount, seekersLinked] = await Promise.all([
       db.collection<any>("merits_status").findOne({ _id: "update-job" }),
       merits.countDocuments({ totalMonkes: { $gt: 0 } }),
       merits.estimatedDocumentCount(),
       merits.countDocuments({ discordId: { $nin: [null, ""] } }),
       merits.countDocuments({ discordVerified: true }),
       merits.find({}).sort({ finalScore: -1, _id: 1 }).limit(1).project({ _id: 0, username: 1, finalScore: 1 }).next(),
+      seekers.estimatedDocumentCount(),
+      seekers.countDocuments({ matricaId: { $nin: [null, ""] } }),
     ]);
     const last = status?.last ?? null;
     return res.status(200).json({
       running: status?.running ?? null,
       last: last && { job: last.job, startedAt: last.startedAt, finishedAt: last.finishedAt, ok: last.ok, failed: last.result?.failed ?? [], error: last.error ?? null },
       scoresUpdatedAt: status?.scoresUpdatedAt ?? (last?.ok && ["all", "leaderboard"].includes(last.job) ? last.finishedAt : null),
-      totals: { records: scored, holders, discordLinked: linked, discordVerified: verified, topScore: top?.finalScore ?? 0, topUser: top?.username ?? null },
+      totals: { records: scored, holders, discordLinked: linked, discordVerified: verified, topScore: top?.finalScore ?? 0, topUser: top?.username ?? null, seekers: seekerCount, seekersLinked },
+      // When every Seeker wallet was last asked about (a full check that published)
+      lastFullCheck: status?.lastFullCheck ?? null,
       canRun,
     });
   }
