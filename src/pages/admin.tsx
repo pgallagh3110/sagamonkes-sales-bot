@@ -295,7 +295,7 @@ function Dashboard() {
 
   const botTab = tab === "health" || tab === "pings" || tab === "settings";
   const title = pageTitle(tab);
-  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "overview" || tab === "growth" || tab === "audiences" || tab === "inbox" || (tab.startsWith("signal-") && tab !== "signal-community");
+  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
 
   return (
     <div>
@@ -334,9 +334,9 @@ function Dashboard() {
       {tab === "docs" && <ApiDocsPanel />}
       {tab.startsWith("signal-") && tab !== "signal-community" && <MonkeSignalAdminPanel view={tab as MonkeSignalView} title={title} />}
       {tab === "signal-community" && <CommunityApprovals />}
-      {tab === "growth" && <StrategyGrowth title={title} />}
-      {tab === "audiences" && <CrmAudiences title={title} />}
-      {tab === "inbox" && <CrmInbox title={title} />}
+      {tab === "growth" && <StrategyGrowth />}
+      {tab === "audiences" && <CrmAudiences />}
+      {tab === "inbox" && <CrmInbox />}
       {tab === "alerts" &&
         (overview ? (
           <div className="max-w-2xl">
