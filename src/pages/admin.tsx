@@ -1560,7 +1560,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
                 <Fragment key={r.id}>
                   <tr className={`border-t border-gray-700 ${changed ? "text-amber-300" : ""} ${r.enabled ? "" : "opacity-60"}`}>
                     <td className="py-1 pr-2">
-                      <input value={r.label} onChange={(e) => set(r.id, { label: e.target.value })} className="w-full" maxLength={60} />
+                      <input type="text" value={r.label} onChange={(e) => set(r.id, { label: e.target.value })} className="w-full" maxLength={60} />
                     </td>
                     <td className="py-1 pr-2">
                       {ruleCounts(r)}
@@ -1586,7 +1586,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
                     <tr>
                       <td colSpan={5} className="pb-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <input value={r.description} onChange={(e) => set(r.id, { description: e.target.value })} className="min-w-[20rem] flex-1" maxLength={300} placeholder="shown on the website's help" />
+                          <input type="text" value={r.description} onChange={(e) => set(r.id, { description: e.target.value })} className="min-w-[20rem] flex-1" maxLength={300} placeholder="shown on the website's help" />
                           <select value={r.group} onChange={(e) => set(r.id, { group: e.target.value as MeritRule["group"] })}>
                             {RULE_GROUPS.map((g) => <option key={g} value={g}>{g} bonuses</option>)}
                           </select>
@@ -1621,8 +1621,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
                 {Object.entries(RULE_COLLECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             )}
-            <input value={adding.label} onChange={(e) => setAdding({ ...adding, label: e.target.value })} placeholder="label, e.g. all backgrounds" maxLength={60} />
-            <input value={adding.description} onChange={(e) => setAdding({ ...adding, description: e.target.value })} placeholder="description for the website" className="min-w-[16rem] flex-1" maxLength={300} />
+            <input type="text" value={adding.label} onChange={(e) => setAdding({ ...adding, label: e.target.value })} placeholder="label, e.g. all backgrounds" maxLength={60} />
+            <input type="text" value={adding.description} onChange={(e) => setAdding({ ...adding, description: e.target.value })} placeholder="description for the website" className="min-w-[16rem] flex-1" maxLength={300} />
             <input type="number" min={0} value={adding.points} onChange={(e) => setAdding({ ...adding, points: num(e.target.value) })} className="w-20" />
             <select value={adding.group} onChange={(e) => setAdding({ ...adding, group: e.target.value as MeritRule["group"] })}>
               {RULE_GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
@@ -1670,13 +1670,13 @@ function MeritsPointsPanel({ title }: { title: string }) {
                 {rows.length === 0 ? (
                   <p className="text-xxs text-gray-500">nobody moves</p>
                 ) : (
-                  <table className="w-full border-collapse text-left text-xxs">
+                  <table className="w-full table-fixed border-collapse text-left text-xxs">
                     <tbody>
                       {rows.map((m, i) => (
                         <tr key={i} className="border-t border-gray-700">
                           <td className="truncate py-1 pr-2" title={m.name ?? undefined}>{m.name ?? "unknown"}</td>
-                          <td className="py-1 pr-2 text-right">{n(m.from)} → {n(m.to)}</td>
-                          <td className={`py-1 text-right ${m.rankTo < m.rankFrom ? "text-monke-green" : m.rankTo > m.rankFrom ? "text-red-400" : "text-gray-500"}`}>
+                          <td className="w-28 whitespace-nowrap py-1 pr-2 text-right">{n(m.from)} → {n(m.to)}</td>
+                          <td className={`w-24 whitespace-nowrap py-1 text-right ${m.rankTo < m.rankFrom ? "text-monke-green" : m.rankTo > m.rankFrom ? "text-red-400" : "text-gray-500"}`}>
                             #{n(m.rankFrom)} → #{n(m.rankTo)}
                           </td>
                         </tr>
@@ -1688,7 +1688,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
             ))}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="why (kept in the history)" maxLength={300} className="min-w-[16rem] flex-1" />
+            <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="why (kept in the history)" maxLength={300} className="min-w-[16rem] flex-1" />
             <button onClick={publish} disabled={!!busy || !previewed.changes.length} className="monke-button monke-button-active">
               {busy === "publish" ? "publishing…" : `publish version ${table.version + 1}`}
             </button>
@@ -1711,7 +1711,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
                     {changes.length ? changes.join(" · ") : v.version === 1 ? "the points in use before the table" : prev ? "no changes" : ""}
                     {v.note ? <span className="text-gray-400"> · “{v.note}”</span> : null}
                   </td>
-                  <td className="w-28 py-1 text-right">
+                  <td className="w-32 whitespace-nowrap py-1 text-right">
                     {v.version !== table.version && (
                       <button type="button" onClick={() => { setDraft(copyRules(v.rules).map((r) => ({ ...r }))); setPreview(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="text-gray-400 underline">
                         load into editor
