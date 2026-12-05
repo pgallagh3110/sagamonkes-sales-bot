@@ -27,7 +27,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const merits = db.collection("meritsmerits");
     const seekers = db.collection("meritsseekers");
-    const [status, holders, scored, linked, verified, top, seekerCount, seekersLinked] = await Promise.all([
+    const syncs = db.collection("merits_sync");
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+    const [status, holders, scored, linked, verified, top, seekerCount, seekersLinked, syncsLastWeek, syncsWaiting] = await Promise.all([
       db.collection<any>("merits_status").findOne({ _id: "update-job" }),
       merits.countDocuments({ totalMonkes: { $gt: 0 } }),
       merits.estimatedDocumentCount(),
@@ -36,6 +38,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       merits.find({}).sort({ finalScore: -1, _id: 1 }).limit(1).project({ _id: 0, username: 1, finalScore: 1 }).next(),
       seekers.estimatedDocumentCount(),
       seekers.countDocuments({ matricaId: { $nin: [null, ""] } }),
+      // Members' "Sync my merits" (website profile): done this week, and not yet counted by an update
+      syncs.countDocuments({ syncedAt: { $gt: weekAgo } }),
+      syncs.countDocuments({ syncedAt: { $gt: weekAgo }, $expr: { $or: [{ $eq: ["$appliedAt", null] }, { $lt: ["$appliedAt", "$syncedAt"] }] } }),
     ]);
     const last = status?.last ?? null;
     return res.status(200).json({
@@ -45,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       totals: { records: scored, holders, discordLinked: linked, discordVerified: verified, topScore: top?.finalScore ?? 0, topUser: top?.username ?? null, seekers: seekerCount, seekersLinked },
       // When every Seeker wallet was last asked about (a full check that published)
       lastFullCheck: status?.lastFullCheck ?? null,
+      syncs: { lastWeek: syncsLastWeek, waiting: syncsWaiting },
       canRun,
     });
   }

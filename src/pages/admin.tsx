@@ -1236,6 +1236,7 @@ interface MeritsStatus {
   scoresUpdatedAt: string | null;
   totals: { records: number; holders: number; discordLinked: number; discordVerified: number; topScore: number; topUser: string | null; seekers: number; seekersLinked: number };
   lastFullCheck: { startedAt: string; finishedAt: string } | null;
+  syncs: { waiting: number; lastWeek: number };
   canRun: boolean;
 }
 
@@ -1318,7 +1319,7 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
           />
         </div>
         <div className="control-stats cols-4 mt-3">
-          <Stat label="holders" value={totals.holders.toLocaleString()} detail={`${totals.records.toLocaleString()} records in all`} />
+          <Stat label="holders" value={totals.holders.toLocaleString()} detail={`${totals.records.toLocaleString()} records · ${status.syncs.lastWeek} synced this week, ${status.syncs.waiting} waiting`} />
           <Stat label="top score" value={totals.topScore.toLocaleString()} detail={totals.topUser ?? undefined} />
           <Stat label="discord linked" value={totals.discordLinked.toLocaleString()} detail="can use /merits" />
           <Stat label="links verified" value={totals.discordVerified.toLocaleString()} detail="linked since the login fix" />
@@ -1393,7 +1394,14 @@ interface PointsPreview {
 
 // Kept in step with monkemerits-back update/rules.js (it refuses anything else)
 const RULE_TRAITS = ["Head", "Fur", "Clothing", "Mouth", "Eyes", "Wave", "Background"];
-const RULE_COLLECTIONS: Record<string, string> = { genesis: "saga genesis token", squatchs: "solsquatch", datcats: "datcat", seekers: "seeker genesis token" };
+const RULE_COLLECTIONS: Record<string, string> = {
+  genesis: "saga genesis token",
+  squatchs: "solsquatch",
+  datcats: "datcat",
+  seeker_phones: "seeker phone (genesis token, activated phone)",
+  seeker_preorders: "seeker pre-order token (chapter 2)",
+  seekers: "seeker phone or pre-order",
+};
 const RULE_GROUPS: MeritRule["group"][] = ["holder", "trifecta", "general"];
 
 function ruleCounts(r: MeritRule): string {
