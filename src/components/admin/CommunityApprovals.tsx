@@ -290,9 +290,9 @@ export function CommunityApprovals() {
             <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} className="border border-gray-700 bg-monke-bg px-2 py-1" />
           </label>
         </div>
-        <div className="max-h-80 overflow-auto border border-gray-700">
+        <div className="control-scroll control-scroll--tall">
           <table className="w-full border-collapse text-xxs">
-            <thead className="sticky top-0 bg-monke-bg">
+            <thead>
               <tr>
                 <th className="p-2 text-left">submitted</th>
                 <th className="p-2 text-left">type</th>
