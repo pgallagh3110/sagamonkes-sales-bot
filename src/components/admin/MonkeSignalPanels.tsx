@@ -100,7 +100,15 @@ function SignalOverview({ title }: { title: string }) {
   useEffect(load, [load]);
 
   const pause = async (paused: boolean) => {
-    if (!window.confirm(paused ? "Pause all new MonkeSignal paid work?" : "Clear the emergency pause? Paid ingestion will remain disabled.")) return;
+    if (
+      !window.confirm(
+        paused
+          ? "Emergency pause? This stops paid work immediately and turns system off."
+          : "Clear the emergency pause? This does not turn paid work back on by itself.",
+      )
+    ) {
+      return;
+    }
     try {
       await signalApi(paused ? "pause" : "resume", {
         method: "POST",
@@ -179,19 +187,44 @@ function SignalOverview({ title }: { title: string }) {
               maxLength={500}
             />
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => setEnabled(true)} className="monke-button">
+              <button
+                type="button"
+                onClick={() => setEnabled(true)}
+                className="monke-button"
+                title="Turn paid discovery/classification on. Coolify SocialData and MonkeVision must already be enabled."
+              >
                 enable paid work
               </button>
-              <button onClick={() => setEnabled(false)} className="monke-button">
+              <button
+                type="button"
+                onClick={() => setEnabled(false)}
+                className="monke-button"
+                title="Turn paid discovery/classification off. Existing stored data stays; no new SocialData spend."
+              >
                 disable paid work
               </button>
-              <button onClick={() => pause(true)} className="monke-button border-red-400 text-red-300">
+              <button
+                type="button"
+                onClick={() => pause(true)}
+                className="monke-button border-red-400 text-red-300"
+                title="Immediate kill switch. Stops paid work and sets system to paused/disabled until you clear pause and enable again."
+              >
                 emergency pause
               </button>
-              <button onClick={() => pause(false)} className="monke-button">
+              <button
+                type="button"
+                onClick={() => pause(false)}
+                className="monke-button"
+                title="Clear only the emergency pause flag. Does not enable paid work — use enable paid work after this if you want it on."
+              >
                 clear pause
               </button>
-              <button onClick={load} className="monke-button">
+              <button
+                type="button"
+                onClick={load}
+                className="monke-button"
+                title="Reload status from MonkeSignal without changing anything."
+              >
                 refresh stored status
               </button>
             </div>
@@ -726,7 +759,14 @@ function SignalCostsJobs() {
         <Message key={notice} tone="warn">{notice}</Message>
       ))}
       <div className="flex items-center gap-3">
-        <button type="button" onClick={sendTestAlert} className="monke-button">Send test alert</button>
+        <button
+          type="button"
+          onClick={sendTestAlert}
+          className="monke-button"
+          title="Send a test Discord spend-alert embed to the configured webhook. Does not start discovery."
+        >
+          Send test alert
+        </button>
         {testAlert && <p className="text-xxs text-gray-300">{testAlert}</p>}
       </div>
       <Message tone="warn">
@@ -743,8 +783,20 @@ function SignalCostsJobs() {
         </Box>
         <Box title="bounded run preview">
           <div className="flex flex-wrap gap-2">
-            <button onClick={createPreview} className="monke-button">preview 2 streams · 1 page</button>
-            <button onClick={runCatchup} className="monke-button">
+            <button
+              type="button"
+              onClick={createPreview}
+              className="monke-button"
+              title="Estimate cost only for 2 streams × 1 page. Does not call SocialData or start a job."
+            >
+              preview 2 streams · 1 page
+            </button>
+            <button
+              type="button"
+              onClick={runCatchup}
+              className="monke-button"
+              title="Spend real money: search the last 30 days on 2 approved saga streams, store posts, then classify with MonkeVision. Needs system enabled."
+            >
               run 30-day catch-up
             </button>
           </div>
