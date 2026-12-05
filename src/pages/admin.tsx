@@ -1585,9 +1585,17 @@ function MeritsPointsPanel({ title }: { title: string }) {
                     </td>
                     <td className="py-1 text-right">
                       <button type="button" onClick={() => setWording(wording === r.id ? null : r.id)} className="text-gray-400 underline">wording</button>
-                      {!old && (
-                        <button type="button" onClick={() => setDraft((rules) => rules.filter((x) => x.id !== r.id))} className="ml-2 text-red-400 underline">remove</button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // A published merit: removed from the table (earlier versions keep it in the history)
+                          if (old && !window.confirm(`Remove "${r.label}"? Holders lose its points when you publish. It stays in the history.`)) return;
+                          setDraft((rules) => rules.filter((x) => x.id !== r.id));
+                        }}
+                        className="ml-2 text-red-400 underline"
+                      >
+                        remove
+                      </button>
                     </td>
                   </tr>
                   {wording === r.id && (
