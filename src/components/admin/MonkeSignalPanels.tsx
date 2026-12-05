@@ -817,7 +817,14 @@ function SignalCostsJobs() {
             <div className="flex items-center gap-2">
               <span>{job.state}</span>
               {job.state === "failed" && (
-                <button onClick={() => retry(job._id)} className="monke-button">retry</button>
+                <button
+                  type="button"
+                  onClick={() => retry(job._id)}
+                  className="monke-button"
+                  title="Re-queue this failed job. Asks for an audited reason first."
+                >
+                  retry
+                </button>
               )}
             </div>
           </div>
