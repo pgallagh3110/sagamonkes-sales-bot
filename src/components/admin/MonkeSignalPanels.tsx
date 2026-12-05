@@ -112,6 +112,27 @@ function SignalOverview({ title }: { title: string }) {
     }
   };
 
+  const setEnabled = async (enabled: boolean) => {
+    if (
+      !window.confirm(
+        enabled
+          ? "Enable MonkeSignal paid ingestion? SocialData and MonkeVision must already be on in Coolify."
+          : "Disable MonkeSignal paid ingestion?",
+      )
+    ) {
+      return;
+    }
+    try {
+      await signalApi(enabled ? "enable" : "disable", {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+      load();
+    } catch (value: any) {
+      setError(value.message);
+    }
+  };
+
   return (
     <div>
       <div className="control-pin">
@@ -146,7 +167,7 @@ function SignalOverview({ title }: { title: string }) {
         <p className="text-xs">loading MonkeSignal status…</p>
       ) : data ? (
         <>
-          <Box title="emergency control">
+          <Box title="paid ingestion">
             <label className="mb-2 block text-xxs text-gray-400" htmlFor="signal-pause-reason">
               audited reason
             </label>
@@ -158,6 +179,12 @@ function SignalOverview({ title }: { title: string }) {
               maxLength={500}
             />
             <div className="flex flex-wrap gap-2">
+              <button onClick={() => setEnabled(true)} className="monke-button">
+                enable paid work
+              </button>
+              <button onClick={() => setEnabled(false)} className="monke-button">
+                disable paid work
+              </button>
               <button onClick={() => pause(true)} className="monke-button border-red-400 text-red-300">
                 emergency pause
               </button>
@@ -311,7 +338,11 @@ function SignalSettings() {
         }),
       });
       setSettings(result.settings);
-      setMessage("Settings saved. Paid ingestion remains disabled.");
+      setMessage(
+        result.settings.enabled
+          ? "Settings saved."
+          : "Settings saved. Paid ingestion is still disabled until you enable it.",
+      );
     } catch (value: any) {
       setMessage(value.message);
     }
@@ -563,6 +594,7 @@ function SignalCostsJobs() {
   const [testAlert, setTestAlert] = useState<string | null>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [preview, setPreview] = useState<any | null>(null);
+  const [catchupNote, setCatchupNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     Promise.all([
@@ -608,13 +640,66 @@ function SignalCostsJobs() {
           method: "POST",
           body: JSON.stringify({
             type: "run",
-            streamCount: 6,
+            streamCount: 2,
             maxPagesPerStream: 1,
             maxProfiles: 50,
             backfillDays: 0,
           }),
         }),
       );
+    } catch (value: any) {
+      setError(value.message);
+    }
+  };
+
+  const runCatchup = async () => {
+    if (
+      !window.confirm(
+        "Run a 30-day SocialData catch-up on the two approved saga streams? This spends real money and needs paid work enabled plus Coolify SocialData/MonkeVision flags.",
+      )
+    ) {
+      return;
+    }
+    setCatchupNote(null);
+    setError(null);
+    try {
+      const current = await signalApi<{ settings: Settings }>("settings");
+      if (!current?.settings) throw new Error(UNREACHABLE);
+      const raised = await signalApi<{ settings: Settings }>("settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          expectedRevision: current.settings.revision,
+          pollMinutes: current.settings.pollMinutes,
+          maxPagesPerStreamRun: Math.max(current.settings.maxPagesPerStreamRun, 10),
+          maxProfilesPerDay: Math.max(current.settings.maxProfilesPerDay, 500),
+          maxActiveSeeds: current.settings.maxActiveSeeds,
+          monthlyBudgetMicroUsd: Math.max(current.settings.monthlyBudgetMicroUsd, 20_000_000),
+          dailyBudgetMicroUsd: Math.max(current.settings.dailyBudgetMicroUsd, 5_000_000),
+          runBudgetMicroUsd: Math.max(current.settings.runBudgetMicroUsd, 5_000_000),
+          features: current.settings.features,
+          reason: "Raise caps for a bounded 30-day MonkeSignal catch-up",
+        }),
+      });
+      if (!raised?.settings?.enabled) {
+        await signalApi("enable", {
+          method: "POST",
+          body: JSON.stringify({
+            reason: "Enable paid work for the 30-day MonkeSignal catch-up",
+          }),
+        });
+      }
+      const started = await signalApi<{ jobId: string; state: string }>("jobs/catchup", {
+        method: "POST",
+        body: JSON.stringify({
+          reason: "Owner-approved 30-day accurate catch-up from Monke Control",
+          backfillDays: 30,
+          maxPagesPerStream: 10,
+        }),
+      });
+      setCatchupNote(
+        `Catch-up ${started.state}. Job ${started.jobId}. Refresh jobs in a minute; eligible events rise after classification.`,
+      );
+      load();
     } catch (value: any) {
       setError(value.message);
     }
@@ -657,14 +742,20 @@ function SignalCostsJobs() {
           ))}
         </Box>
         <Box title="bounded run preview">
-          <button onClick={createPreview} className="monke-button">preview 6 streams · 1 page</button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={createPreview} className="monke-button">preview 2 streams · 1 page</button>
+            <button onClick={runCatchup} className="monke-button">
+              run 30-day catch-up
+            </button>
+          </div>
           {preview && (
             <div className="mt-3 text-xxs leading-relaxed text-gray-300">
               maximum ${(preview.estimatedMaxCostMicroUsd / 1_000_000).toFixed(4)} ·
               {preview.budgetAllowed ? " within run cap" : " blocked by cap/pause"}
-              <p className="mt-2 text-amber-300">Preview only. Starting paid work remains disabled.</p>
+              <p className="mt-2 text-amber-300">Preview only. Use catch-up to start paid discovery.</p>
             </div>
           )}
+          {catchupNote && <p className="mt-3 text-xxs text-emerald-300">{catchupNote}</p>}
         </Box>
       </div>
       <Box title="recent jobs">

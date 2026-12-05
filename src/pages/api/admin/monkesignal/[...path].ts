@@ -19,8 +19,11 @@ const STATIC_ROUTES: Record<string, AllowedRoute> = {
   activity: { methods: ["GET"], controlMethods: [], query: ["status", "cursor"] },
   jobs: { methods: ["GET", "POST"], controlMethods: ["POST"], query: ["cursor"] },
   "jobs/preview": { methods: ["POST"], controlMethods: ["POST"], query: [] },
+  "jobs/catchup": { methods: ["POST"], controlMethods: ["POST"], query: [] },
   pause: { methods: ["POST"], controlMethods: ["POST"], query: [] },
   resume: { methods: ["POST"], controlMethods: ["POST"], query: [] },
+  enable: { methods: ["POST"], controlMethods: ["POST"], query: [] },
+  disable: { methods: ["POST"], controlMethods: ["POST"], query: [] },
   campaigns: { methods: ["GET", "POST"], controlMethods: ["POST"], query: ["cursor"] },
 };
 
@@ -101,7 +104,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         "x-request-id": requestId,
       },
       body: method === "GET" ? undefined : JSON.stringify(req.body ?? {}),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(path === "jobs/catchup" ? 30_000 : 10_000),
     });
   } catch {
     return res.status(502).json({
