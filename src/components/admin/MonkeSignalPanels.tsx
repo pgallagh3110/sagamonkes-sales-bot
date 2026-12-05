@@ -388,7 +388,7 @@ function SignalSettings() {
     return message ? <Message tone="bad">{message}</Message> : <p className="text-xs">loading MonkeSignal settings…</p>;
   }
   const numberField = (
-    key: keyof Pick<Settings, "pollMinutes" | "maxPagesPerStreamRun" | "maxProfilesPerDay" | "maxActiveSeeds" | "monthlyBudgetMicroUsd" | "dailyBudgetMicroUsd" | "runBudgetMicroUsd">,
+    key: keyof Pick<Settings, "pollMinutes" | "maxPagesPerStreamRun" | "maxProfilesPerDay" | "maxActiveSeeds">,
     label: string,
   ) => (
     <label className="block text-xxs">
@@ -403,6 +403,32 @@ function SignalSettings() {
     </label>
   );
 
+  const dollarField = (
+    key: keyof Pick<Settings, "monthlyBudgetMicroUsd" | "dailyBudgetMicroUsd" | "runBudgetMicroUsd">,
+    label: string,
+  ) => (
+    <label className="block text-xxs">
+      <span className="mb-2 block text-gray-400">{label}</span>
+      <div className="flex items-center gap-2">
+        <span className="text-gray-500">$</span>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          value={Math.round(settings[key] / 1_000_000)}
+          onChange={(event) => {
+            const dollars = Number(event.target.value);
+            setSettings({
+              ...settings,
+              [key]: Number.isFinite(dollars) ? Math.max(0, Math.round(dollars)) * 1_000_000 : 0,
+            });
+          }}
+          className="w-full"
+        />
+      </div>
+    </label>
+  );
+
   return (
     <div className="space-y-4">
       <Message tone="warn">Provider monitors, AI, and MonkeMerits awards are locked off.</Message>
@@ -413,14 +439,15 @@ function SignalSettings() {
           {numberField("maxPagesPerStreamRun", "max pages / stream / run")}
           {numberField("maxProfilesPerDay", "max profiles / day")}
           {numberField("maxActiveSeeds", "max active seeds")}
-          {numberField("monthlyBudgetMicroUsd", "monthly budget · micro USD")}
-          {numberField("dailyBudgetMicroUsd", "daily budget · micro USD")}
-          {numberField("runBudgetMicroUsd", "run budget · micro USD")}
+          {dollarField("monthlyBudgetMicroUsd", "monthly budget (USD)")}
+          {dollarField("dailyBudgetMicroUsd", "daily budget (USD)")}
+          {dollarField("runBudgetMicroUsd", "per-run budget (USD)")}
           <label className="block text-xxs">
             <span className="mb-2 block text-gray-400">audited reason</span>
             <input value={reason} onChange={(event) => setReason(event.target.value)} className="w-full" />
           </label>
         </div>
+        <p className="mt-3 text-xxs text-gray-500">Budgets are dollars — type 5 for $5. Pull history uses a one-run allowance and does not permanently raise these.</p>
         <button onClick={save} className="monke-button mt-4">save revision {settings.revision + 1}</button>
       </Box>
     </div>
@@ -627,6 +654,8 @@ function SignalCampaigns() {
 function SignalCostsJobs() {
   const [usage, setUsage] = useState<any[]>([]);
   const [notices, setNotices] = useState<string[]>([]);
+  const [socialBalanceUsd, setSocialBalanceUsd] = useState<number | null>(null);
+  const [socialBalanceThresholdUsd, setSocialBalanceThresholdUsd] = useState<number | null>(null);
   const [testAlert, setTestAlert] = useState<string | null>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [preview, setPreview] = useState<any | null>(null);
@@ -634,7 +663,12 @@ function SignalCostsJobs() {
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     Promise.all([
-      signalApi<{ usage: any[]; notices?: string[] }>("usage?period=month"),
+      signalApi<{
+        usage: any[];
+        notices?: string[];
+        socialDataBalanceUsd?: number | null;
+        socialDataLowBalanceThresholdUsd?: number | null;
+      }>("usage?period=month"),
       signalApi<{ jobs: any[] }>("jobs"),
     ])
       .then(([usageResult, jobResult]) => {
@@ -646,6 +680,16 @@ function SignalCostsJobs() {
           Array.isArray(usageResult.notices)
             ? usageResult.notices.filter((notice) => typeof notice === "string")
             : [],
+        );
+        setSocialBalanceUsd(
+          typeof usageResult.socialDataBalanceUsd === "number"
+            ? usageResult.socialDataBalanceUsd
+            : null,
+        );
+        setSocialBalanceThresholdUsd(
+          typeof usageResult.socialDataLowBalanceThresholdUsd === "number"
+            ? usageResult.socialDataLowBalanceThresholdUsd
+            : null,
         );
         setJobs(jobResult.jobs);
       })
@@ -712,22 +756,7 @@ function SignalCostsJobs() {
     try {
       const current = await signalApi<{ settings: Settings }>("settings");
       if (!current?.settings) throw new Error(UNREACHABLE);
-      const raised = await signalApi<{ settings: Settings }>("settings", {
-        method: "PUT",
-        body: JSON.stringify({
-          expectedRevision: current.settings.revision,
-          pollMinutes: current.settings.pollMinutes,
-          maxPagesPerStreamRun: Math.min(50, Math.max(current.settings.maxPagesPerStreamRun, pages)),
-          maxProfilesPerDay: Math.min(10_000, Math.max(current.settings.maxProfilesPerDay, 2_000)),
-          maxActiveSeeds: current.settings.maxActiveSeeds,
-          monthlyBudgetMicroUsd: Math.max(current.settings.monthlyBudgetMicroUsd, 50_000_000),
-          dailyBudgetMicroUsd: Math.max(current.settings.dailyBudgetMicroUsd, 20_000_000),
-          runBudgetMicroUsd: Math.min(50_000_000, Math.max(current.settings.runBudgetMicroUsd, 20_000_000)),
-          features: current.settings.features,
-          reason: `Raise caps for a bounded ${backfillDays}-day MonkeSignal catch-up`,
-        }),
-      });
-      if (!raised?.settings?.enabled) {
+      if (!current.settings.enabled) {
         await signalApi("enable", {
           method: "POST",
           body: JSON.stringify({
@@ -735,16 +764,24 @@ function SignalCostsJobs() {
           }),
         });
       }
+      // One-run allowance only — does not rewrite the saved daily/monthly settings.
+      const dayMicroUsd = Math.max(current.settings.dailyBudgetMicroUsd, 20_000_000);
+      const monthMicroUsd = Math.max(current.settings.monthlyBudgetMicroUsd, 50_000_000);
+      const runMicroUsd = Math.min(
+        50_000_000,
+        Math.max(current.settings.runBudgetMicroUsd, 20_000_000),
+      );
       const started = await signalApi<{ jobId: string; state: string }>("jobs/catchup", {
         method: "POST",
         body: JSON.stringify({
           reason: `Owner-approved ${backfillDays}-day accurate catch-up from Monke Control`,
           backfillDays,
           maxPagesPerStream: pages,
+          budgetLimits: { dayMicroUsd, monthMicroUsd, runMicroUsd },
         }),
       });
       setCatchupNote(
-        `Catch-up ${started.state} (${backfillDays}d · ${pages} pages/stream). Job ${started.jobId}. Refresh jobs shortly; drain recognition if classify jobs queue.`,
+        `Pull ${started.state} (${backfillDays}d · ${pages} pages/stream · one-run up to $${(runMicroUsd / 1_000_000).toFixed(0)}). Job ${started.jobId}. Saved daily settings unchanged.`,
       );
       load();
     } catch (value: any) {
@@ -820,10 +857,16 @@ function SignalCostsJobs() {
             </ControlScroll>
           )}
         </Box>
-        <Box title="discovery & recognition">
+        <Box title="pull history & recognise">
           <p className="mb-3 max-w-xl text-xxs leading-relaxed text-gray-400">
-            Estimate first if you want a cost check. Pull history spends SocialData. Finish recognition only clears the classify queue for posts already stored.
+            Estimate first if you want a cost check. Pull history spends SocialData (one-run allowance; saved daily budget stays as you set it). Finish recognition only clears MonkeVision classify jobs already queued.
           </p>
+          {socialBalanceUsd !== null && (
+            <p className={`mb-3 text-xxs ${socialBalanceThresholdUsd != null && socialBalanceUsd <= socialBalanceThresholdUsd ? "text-amber-300" : "text-gray-300"}`}>
+              SocialData credit: ${socialBalanceUsd.toFixed(2)}
+              {socialBalanceThresholdUsd != null ? ` · warn under $${socialBalanceThresholdUsd.toFixed(2)}` : ""}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <ControlTip tip="Dry run only. Estimates cost for 2 streams × 1 page. No SocialData calls, no job.">
               <button type="button" onClick={createPreview} className="monke-button">
