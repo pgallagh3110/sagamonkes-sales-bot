@@ -77,10 +77,11 @@ function pageTitle(tab: Tab): string {
   return section?.title ? `${section.title} ${label}` : label;
 }
 
-function PagePin({ title, children }: { title: string; children?: ReactNode }) {
+function PagePin({ title, lede, children }: { title: string; lede?: string; children?: ReactNode }) {
   return (
     <div className="control-pin">
       <h2>{title}</h2>
+      {lede && <p className="control-pin__lede">{lede}</p>}
       {children}
     </div>
   );
@@ -294,14 +295,29 @@ function Dashboard() {
 
   const botTab = tab === "health" || tab === "pings" || tab === "settings";
   const title = pageTitle(tab);
-  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "overview" || tab === "growth" || tab === "audiences" || tab === "inbox" || (tab.startsWith("signal-") && tab !== "signal-community");
+  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
 
   return (
     <div>
       <SideMenu tab={tab} setTab={setTab} problems={problems} />
 
       <div className="control-content">
-      {!titledInside && <PagePin title={title} />}
+      {!titledInside && (
+        <PagePin
+          title={title}
+          lede={
+            tab === "inbox"
+              ? "Weekly hand-action queue — replies, approvals, spotlights. Scroll and page the list; nothing auto-posts."
+              : tab === "audiences"
+                ? "Bounce / Discord / advocate counts. Tables scroll in place; week deltas only when both weeks exist."
+                : tab === "growth"
+                  ? "Measured growth inputs already on hand. No fabricated week-over-week numbers."
+                  : tab === "signal-community"
+                    ? "Review queue for community asset submissions. Table scrolls; use date filters for older cases."
+                    : undefined
+          }
+        />
+      )}
 
       {botTab && error && <div className="mb-4"><Note tone="bad">{error}</Note></div>}
       {botTab && notice && <div className="mb-4"><Note tone="ok">{notice}</Note></div>}
@@ -318,9 +334,9 @@ function Dashboard() {
       {tab === "docs" && <ApiDocsPanel />}
       {tab.startsWith("signal-") && tab !== "signal-community" && <MonkeSignalAdminPanel view={tab as MonkeSignalView} title={title} />}
       {tab === "signal-community" && <CommunityApprovals />}
-      {tab === "growth" && <StrategyGrowth title={title} />}
-      {tab === "audiences" && <CrmAudiences title={title} />}
-      {tab === "inbox" && <CrmInbox title={title} />}
+      {tab === "growth" && <StrategyGrowth />}
+      {tab === "audiences" && <CrmAudiences />}
+      {tab === "inbox" && <CrmInbox />}
       {tab === "alerts" &&
         (overview ? (
           <div className="max-w-2xl">
@@ -505,18 +521,27 @@ function PostTable({ rows, name, link }: { rows: any[]; name: (r: any) => string
       {rows.length === 0 ? (
         <p className="text-xxs text-gray-500">none yet.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse border border-gray-200 text-xxs">
+        <div className="control-scroll">
+          <table className="w-full border-collapse text-xxs">
+            <thead>
+              <tr className="text-left text-gray-400">
+                <th className="px-3 py-2">item</th>
+                <th className="px-3 py-2 text-right">price</th>
+                <th className="px-3 py-2">market</th>
+                <th className="px-3 py-2">status</th>
+                <th className="px-3 py-2 text-right">when</th>
+              </tr>
+            </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.signature}>
-                  <td className="border border-gray-300 px-3 py-2">
+                <tr key={r.signature} className="border-t border-white/10">
+                  <td className="px-3 py-2">
                     <a href={link(r)} target="_blank" rel="noreferrer" className="hover:text-monke-green">{name(r)}</a>
                   </td>
-                  <td className="border border-gray-300 px-3 py-2 text-right tabular-nums">{Number(r.price).toFixed(2)} ◎</td>
-                  <td className="border border-gray-300 px-3 py-2 text-gray-300">{r.marketplace}</td>
-                  <td className="border border-gray-300 px-3 py-2 text-gray-300">{r.status === "claimed" ? <span className="text-amber-300">claimed</span> : r.status ?? "posted"}</td>
-                  <td className="border border-gray-300 px-3 py-2 text-right text-gray-400">{ago(r.createdAt)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{Number(r.price).toFixed(2)} ◎</td>
+                  <td className="px-3 py-2 text-gray-300">{r.marketplace}</td>
+                  <td className="px-3 py-2 text-gray-300">{r.status === "claimed" ? <span className="text-amber-300">claimed</span> : r.status ?? "posted"}</td>
+                  <td className="px-3 py-2 text-right text-gray-400">{ago(r.createdAt)}</td>
                 </tr>
               ))}
             </tbody>
@@ -621,12 +646,12 @@ function TraitPings({
 
       {groups.length === 0 && <p className="mt-4 text-xs text-gray-400">No traits match.</p>}
       {open && (
-        <div className="mt-4 border border-gray-700">
+        <div className="control-scroll control-scroll--tall mt-4">
           {open.values.map((value) => {
             const roleId = mapping.get(key(open.trait, value.value)) ?? "";
             const role = roleById.get(roleId);
             return (
-              <div key={value.value} className="flex items-center gap-3 border-b border-gray-700 px-3 py-2 text-xs last:border-0">
+              <div key={value.value} className="flex items-center gap-3 border-b border-white/10 px-3 py-2 text-xs last:border-0">
                 <span className="w-44 truncate">{value.value}</span>
                 <span className="w-28 tabular-nums text-gray-400">{value.count.toLocaleString()} monkes</span>
                 <span className="h-2.5 w-2.5" style={{ background: role ? roleColor(role.color) : "transparent" }} />
@@ -1231,7 +1256,16 @@ function AlertSettingsCard({ data, reload }: { data: OverviewData; reload: () =>
 
 // ---- MonkeMerits updates ---------------------------------------------------
 interface MeritsStatus {
-  running: { job: string; startedAt: string; progress?: { step?: string; lookups?: { done: number; total: number } | null; at?: string } } | null;
+  running: {
+    job: string;
+    startedAt: string;
+    progress?: {
+      step?: string;
+      lookups?: { done: number; total: number } | null;
+      snapshot?: { phase: "mints" | "owners"; found?: number; done?: number; total?: number };
+      at?: string;
+    };
+  } | null;
   last: { job: string; startedAt: string; finishedAt: string; ok: boolean; failed: string[]; error: string | null } | null;
   scoresUpdatedAt: string | null;
   totals: { records: number; holders: number; discordLinked: number; discordVerified: number; topScore: number; topUser: string | null; seekers: number; seekersLinked: number };
@@ -1240,12 +1274,16 @@ interface MeritsStatus {
   canRun: boolean;
 }
 
-const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation", "full-check": "full check" };
+const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation", "full-check": "full check", "seeker-snapshot": "seeker snapshot" };
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // "seekers: 12,300 of 156,000 asked" for a running update
 function progressText(p?: NonNullable<MeritsStatus["running"]>["progress"]): string | null {
   if (!p?.step) return null;
+  const s = p.snapshot;
+  if (p.step === "seekerSnapshot" && s) {
+    return s.phase === "mints" ? `seeker snapshot: ${(s.found ?? 0).toLocaleString()} seekers found so far` : `seeker snapshot: wallets for ${(s.done ?? 0).toLocaleString()} of ${(s.total ?? 0).toLocaleString()}`;
+  }
   const l = p.lookups;
   return l && l.total ? `${p.step}: ${l.done.toLocaleString()} of ${l.total.toLocaleString()} asked (${Math.floor((l.done / l.total) * 100)}%)` : p.step;
 }
@@ -1268,11 +1306,12 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
     return () => clearInterval(t);
   }, [status?.running, load]);
 
-  const run = async (job: "all" | "leaderboard" | "full-check") => {
+  const run = async (job: "all" | "leaderboard" | "full-check" | "seeker-snapshot") => {
     const what = {
       all: "a full update (10–30 minutes: every collection, then scores)",
       leaderboard: "a score recalculation (a few minutes, from the data already collected)",
       "full-check": "a full check: a full update that asks Matrica about every Seeker wallet, so everything is up to date as of now (1–2 hours; do it before an airdrop)",
+      "seeker-snapshot": "a seeker snapshot: rebuilds the Seeker list from the blockchain, every activated Seeker and its wallet, then rescores (30–60 minutes; rarely needed)",
     }[job];
     if (!window.confirm(`Start ${what}?`)) return;
     setBusy(true);
@@ -1349,6 +1388,9 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
             </button>
             <button onClick={() => run("full-check")} disabled={busy || !!running || !status.canRun} className="monke-button" title="Asks Matrica about every Seeker wallet: before an airdrop">
               full check
+            </button>
+            <button onClick={() => run("seeker-snapshot")} disabled={busy || !!running || !status.canRun} className="monke-button" title="Rebuilds the Seeker list from the blockchain: every activated Seeker">
+              seeker snapshot
             </button>
             <button onClick={load} className="monke-button">
               refresh
