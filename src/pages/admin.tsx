@@ -1231,7 +1231,16 @@ function AlertSettingsCard({ data, reload }: { data: OverviewData; reload: () =>
 
 // ---- MonkeMerits updates ---------------------------------------------------
 interface MeritsStatus {
-  running: { job: string; startedAt: string; progress?: { step?: string; lookups?: { done: number; total: number } | null; at?: string } } | null;
+  running: {
+    job: string;
+    startedAt: string;
+    progress?: {
+      step?: string;
+      lookups?: { done: number; total: number } | null;
+      snapshot?: { phase: "mints" | "owners"; found?: number; done?: number; total?: number };
+      at?: string;
+    };
+  } | null;
   last: { job: string; startedAt: string; finishedAt: string; ok: boolean; failed: string[]; error: string | null } | null;
   scoresUpdatedAt: string | null;
   totals: { records: number; holders: number; discordLinked: number; discordVerified: number; topScore: number; topUser: string | null; seekers: number; seekersLinked: number };
@@ -1240,12 +1249,16 @@ interface MeritsStatus {
   canRun: boolean;
 }
 
-const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation", "full-check": "full check" };
+const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation", "full-check": "full check", "seeker-snapshot": "seeker snapshot" };
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // "seekers: 12,300 of 156,000 asked" for a running update
 function progressText(p?: NonNullable<MeritsStatus["running"]>["progress"]): string | null {
   if (!p?.step) return null;
+  const s = p.snapshot;
+  if (p.step === "seekerSnapshot" && s) {
+    return s.phase === "mints" ? `seeker snapshot: ${(s.found ?? 0).toLocaleString()} seekers found so far` : `seeker snapshot: wallets for ${(s.done ?? 0).toLocaleString()} of ${(s.total ?? 0).toLocaleString()}`;
+  }
   const l = p.lookups;
   return l && l.total ? `${p.step}: ${l.done.toLocaleString()} of ${l.total.toLocaleString()} asked (${Math.floor((l.done / l.total) * 100)}%)` : p.step;
 }
@@ -1268,11 +1281,12 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
     return () => clearInterval(t);
   }, [status?.running, load]);
 
-  const run = async (job: "all" | "leaderboard" | "full-check") => {
+  const run = async (job: "all" | "leaderboard" | "full-check" | "seeker-snapshot") => {
     const what = {
       all: "a full update (10–30 minutes: every collection, then scores)",
       leaderboard: "a score recalculation (a few minutes, from the data already collected)",
       "full-check": "a full check: a full update that asks Matrica about every Seeker wallet, so everything is up to date as of now (1–2 hours; do it before an airdrop)",
+      "seeker-snapshot": "a seeker snapshot: rebuilds the Seeker list from the blockchain, every activated Seeker and its wallet, then rescores (30–60 minutes; rarely needed)",
     }[job];
     if (!window.confirm(`Start ${what}?`)) return;
     setBusy(true);
@@ -1349,6 +1363,9 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
             </button>
             <button onClick={() => run("full-check")} disabled={busy || !!running || !status.canRun} className="monke-button" title="Asks Matrica about every Seeker wallet: before an airdrop">
               full check
+            </button>
+            <button onClick={() => run("seeker-snapshot")} disabled={busy || !!running || !status.canRun} className="monke-button" title="Rebuilds the Seeker list from the blockchain: every activated Seeker">
+              seeker snapshot
             </button>
             <button onClick={load} className="monke-button">
               refresh

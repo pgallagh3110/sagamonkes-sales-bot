@@ -12,7 +12,12 @@ export const dynamic = "force-dynamic";
 //                         that asks Matrica about every Seeker wallet, before
 //                         an airdrop) on merits-back. Needs MERITS_BACK_URL
 //                         and MERITS_UPDATE_SECRET.
-const JOBS: Record<string, string> = { all: "/update/all", leaderboard: "/update/leaderboard", "full-check": "/update/full-check" };
+const JOBS: Record<string, string> = {
+  all: "/update/all",
+  leaderboard: "/update/leaderboard",
+  "full-check": "/update/full-check",
+  "seeker-snapshot": "/update/seeker-snapshot",
+};
 
 const backUrl = () => (process.env.MERITS_BACK_URL ?? "").trim().replace(/\/$/, "");
 const secret = () => (process.env.MERITS_UPDATE_SECRET ?? "").trim();
