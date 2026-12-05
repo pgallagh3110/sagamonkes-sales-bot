@@ -1398,9 +1398,9 @@ const RULE_COLLECTIONS: Record<string, string> = {
   genesis: "saga genesis token",
   squatchs: "solsquatch",
   datcats: "datcat",
-  seeker_phones: "seeker phone (genesis token, activated phone)",
-  seeker_preorders: "seeker pre-order token (chapter 2)",
-  seekers: "seeker phone or pre-order",
+  seeker_phones: "seeker genesis (activated seeker)",
+  seeker_preorders: "seeker pre-order token (being phased out)",
+  seekers: "seeker genesis or pre-order",
 };
 const RULE_GROUPS: MeritRule["group"][] = ["holder", "trifecta", "general"];
 
