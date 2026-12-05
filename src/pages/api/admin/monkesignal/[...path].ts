@@ -20,6 +20,7 @@ const STATIC_ROUTES: Record<string, AllowedRoute> = {
   jobs: { methods: ["GET", "POST"], controlMethods: ["POST"], query: ["cursor"] },
   "jobs/preview": { methods: ["POST"], controlMethods: ["POST"], query: [] },
   "jobs/catchup": { methods: ["POST"], controlMethods: ["POST"], query: [] },
+  "jobs/classify-drain": { methods: ["POST"], controlMethods: ["POST"], query: [] },
   pause: { methods: ["POST"], controlMethods: ["POST"], query: [] },
   resume: { methods: ["POST"], controlMethods: ["POST"], query: [] },
   enable: { methods: ["POST"], controlMethods: ["POST"], query: [] },

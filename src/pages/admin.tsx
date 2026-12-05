@@ -77,10 +77,11 @@ function pageTitle(tab: Tab): string {
   return section?.title ? `${section.title} ${label}` : label;
 }
 
-function PagePin({ title, children }: { title: string; children?: ReactNode }) {
+function PagePin({ title, lede, children }: { title: string; lede?: string; children?: ReactNode }) {
   return (
     <div className="control-pin">
       <h2>{title}</h2>
+      {lede && <p className="control-pin__lede">{lede}</p>}
       {children}
     </div>
   );
@@ -301,7 +302,22 @@ function Dashboard() {
       <SideMenu tab={tab} setTab={setTab} problems={problems} />
 
       <div className="control-content">
-      {!titledInside && <PagePin title={title} />}
+      {!titledInside && (
+        <PagePin
+          title={title}
+          lede={
+            tab === "inbox"
+              ? "Weekly hand-action queue — replies, approvals, spotlights. Scroll and page the list; nothing auto-posts."
+              : tab === "audiences"
+                ? "Bounce / Discord / advocate counts. Tables scroll in place; week deltas only when both weeks exist."
+                : tab === "growth"
+                  ? "Measured growth inputs already on hand. No fabricated week-over-week numbers."
+                  : tab === "signal-community"
+                    ? "Review queue for community asset submissions. Table scrolls; use date filters for older cases."
+                    : undefined
+          }
+        />
+      )}
 
       {botTab && error && <div className="mb-4"><Note tone="bad">{error}</Note></div>}
       {botTab && notice && <div className="mb-4"><Note tone="ok">{notice}</Note></div>}
@@ -504,18 +520,27 @@ function PostTable({ rows, name, link }: { rows: any[]; name: (r: any) => string
       {rows.length === 0 ? (
         <p className="text-xxs text-gray-500">none yet.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse border border-gray-200 text-xxs">
+        <div className="control-scroll">
+          <table className="w-full border-collapse text-xxs">
+            <thead>
+              <tr className="text-left text-gray-400">
+                <th className="px-3 py-2">item</th>
+                <th className="px-3 py-2 text-right">price</th>
+                <th className="px-3 py-2">market</th>
+                <th className="px-3 py-2">status</th>
+                <th className="px-3 py-2 text-right">when</th>
+              </tr>
+            </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.signature}>
-                  <td className="border border-gray-300 px-3 py-2">
+                <tr key={r.signature} className="border-t border-white/10">
+                  <td className="px-3 py-2">
                     <a href={link(r)} target="_blank" rel="noreferrer" className="hover:text-monke-green">{name(r)}</a>
                   </td>
-                  <td className="border border-gray-300 px-3 py-2 text-right tabular-nums">{Number(r.price).toFixed(2)} ◎</td>
-                  <td className="border border-gray-300 px-3 py-2 text-gray-300">{r.marketplace}</td>
-                  <td className="border border-gray-300 px-3 py-2 text-gray-300">{r.status === "claimed" ? <span className="text-amber-300">claimed</span> : r.status ?? "posted"}</td>
-                  <td className="border border-gray-300 px-3 py-2 text-right text-gray-400">{ago(r.createdAt)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{Number(r.price).toFixed(2)} ◎</td>
+                  <td className="px-3 py-2 text-gray-300">{r.marketplace}</td>
+                  <td className="px-3 py-2 text-gray-300">{r.status === "claimed" ? <span className="text-amber-300">claimed</span> : r.status ?? "posted"}</td>
+                  <td className="px-3 py-2 text-right text-gray-400">{ago(r.createdAt)}</td>
                 </tr>
               ))}
             </tbody>
@@ -620,12 +645,12 @@ function TraitPings({
 
       {groups.length === 0 && <p className="mt-4 text-xs text-gray-400">No traits match.</p>}
       {open && (
-        <div className="mt-4 border border-gray-700">
+        <div className="control-scroll control-scroll--tall mt-4">
           {open.values.map((value) => {
             const roleId = mapping.get(key(open.trait, value.value)) ?? "";
             const role = roleById.get(roleId);
             return (
-              <div key={value.value} className="flex items-center gap-3 border-b border-gray-700 px-3 py-2 text-xs last:border-0">
+              <div key={value.value} className="flex items-center gap-3 border-b border-white/10 px-3 py-2 text-xs last:border-0">
                 <span className="w-44 truncate">{value.value}</span>
                 <span className="w-28 tabular-nums text-gray-400">{value.count.toLocaleString()} monkes</span>
                 <span className="h-2.5 w-2.5" style={{ background: role ? roleColor(role.color) : "transparent" }} />
@@ -843,33 +868,33 @@ function ApiKeysPanel() {
 
 function KeyTable({ keys, action }: { keys: ApiKeySummary[]; action: (k: ApiKeySummary) => ReactNode }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse border border-gray-200 text-left text-xxs">
+    <div className="control-scroll">
+      <table className="w-full border-collapse text-left text-xxs">
         <thead>
           <tr>
             {["name", "key", "can use", "limit", "last used", "made", ""].map((h) => (
-              <th key={h} className="border border-gray-300 p-2 font-bold">{h}</th>
+              <th key={h} className="p-2 font-bold text-gray-400">{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {keys.map((k) => (
-            <tr key={k.prefix}>
-              <td className="border border-gray-300 p-2">{k.name}</td>
-              <td className="border border-gray-300 p-2"><code className="text-xs">{k.prefix}…</code></td>
-              <td className="border border-gray-300 p-2">
+            <tr key={k.prefix} className="border-t border-white/10">
+              <td className="p-2">{k.name}</td>
+              <td className="p-2"><code className="text-xs">{k.prefix}…</code></td>
+              <td className="p-2">
                 {k.scopes.map((s) => (
                   <span key={s} className={`mr-1 inline-block border px-1.5 py-0.5 ${s === "discord" ? "border-amber-300 text-amber-300" : "border-gray-400"}`}>{s}</span>
                 ))}
               </td>
-              <td className="border border-gray-300 p-2 tabular-nums">{k.perMinute}/min</td>
-              <td className="border border-gray-300 p-2">{ago(k.lastUsedAt)}</td>
-              <td className="border border-gray-300 p-2 text-gray-400">
+              <td className="p-2 tabular-nums">{k.perMinute}/min</td>
+              <td className="p-2">{ago(k.lastUsedAt)}</td>
+              <td className="p-2 text-gray-400">
                 {ago(k.createdAt)}
                 {k.createdBy ? ` by ${k.createdBy}` : ""}
                 {k.revokedAt && <span className="block text-red-400">revoked {ago(k.revokedAt)}{k.revokedBy ? ` by ${k.revokedBy}` : ""}</span>}
               </td>
-              <td className="border border-gray-300 p-2 text-right">{action(k)}</td>
+              <td className="p-2 text-right">{action(k)}</td>
             </tr>
           ))}
         </tbody>

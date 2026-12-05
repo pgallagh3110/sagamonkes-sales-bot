@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { ControlPager, ControlScroll, formatWhen, useClientPage } from "./ControlChrome";
+
+const JOBS_PAGE = 15;
 
 export type MonkeSignalView =
   | "signal-overview"
@@ -752,6 +755,25 @@ function SignalCostsJobs() {
     }
   };
 
+  const drainClassify = async () => {
+    const reason = window.prompt(
+      "Drain pending recognition jobs? (why — min 10 chars)",
+    );
+    if (!reason || reason.trim().length < 10) return;
+    try {
+      const started = await signalApi<{ state: string }>("jobs/classify-drain", {
+        method: "POST",
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      setCatchupNote(
+        `Recognition drain ${started.state}. Refresh jobs shortly; paced to avoid MonkeVision rate limits.`,
+      );
+      load();
+    } catch (value: any) {
+      setError(value.message);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {error && <Message tone="bad">{error}</Message>}
@@ -775,11 +797,17 @@ function SignalCostsJobs() {
       </Message>
       <div className="grid gap-4 lg:grid-cols-2">
         <Box title="usage this month">
-          {usage.length === 0 ? <p className="text-xxs text-gray-400">No stored usage.</p> : usage.map((row, index) => (
-            <div key={index} className="border-b border-gray-700 py-2 text-xxs">
-              {row._id?.endpoint} · {row._id?.state} · ${((row.observedMicroUsd || row.reservedMicroUsd) / 1_000_000).toFixed(4)}
-            </div>
-          ))}
+          {usage.length === 0 ? (
+            <p className="text-xxs text-gray-400">No stored usage.</p>
+          ) : (
+            <ControlScroll className="control-scroll--bare">
+              {usage.map((row, index) => (
+                <div key={index} className="border-b border-gray-700 px-1 py-2 text-xxs">
+                  {row._id?.endpoint} · {row._id?.state} · ${((row.observedMicroUsd || row.reservedMicroUsd) / 1_000_000).toFixed(4)}
+                </div>
+              ))}
+            </ControlScroll>
+          )}
         </Box>
         <Box title="bounded run preview">
           <div className="flex flex-wrap gap-2">
@@ -799,6 +827,14 @@ function SignalCostsJobs() {
             >
               run 30-day catch-up
             </button>
+            <button
+              type="button"
+              onClick={drainClassify}
+              className="monke-button"
+              title="Drain queued/retrying classify_post recognition jobs without starting new discovery."
+            >
+              drain recognition
+            </button>
           </div>
           {preview && (
             <div className="mt-3 text-xxs leading-relaxed text-gray-300">
@@ -810,8 +846,31 @@ function SignalCostsJobs() {
           {catchupNote && <p className="mt-3 text-xxs text-emerald-300">{catchupNote}</p>}
         </Box>
       </div>
+      <RecentJobsList jobs={jobs} onRetry={retry} />
+    </div>
+  );
+}
+
+function RecentJobsList({
+  jobs,
+  onRetry,
+}: {
+  jobs: any[];
+  onRetry: (jobId: string) => void;
+}) {
+  const pager = useClientPage(jobs, JOBS_PAGE);
+  if (jobs.length === 0) {
+    return (
       <Box title="recent jobs">
-        {jobs.length === 0 ? <p className="text-xxs text-gray-400">No jobs recorded.</p> : jobs.slice(0, 20).map((job) => {
+        <p className="text-xxs text-gray-400">No jobs recorded.</p>
+      </Box>
+    );
+  }
+
+  return (
+    <Box title="recent jobs">
+      <ControlScroll tall className="control-scroll--bare">
+        {pager.slice.map((job) => {
           const summary = job.counters?.summary;
           const streamBits = Array.isArray(summary?.streams)
             ? summary.streams.map((stream: any) => {
@@ -822,15 +881,15 @@ function SignalCostsJobs() {
               })
             : [];
           return (
-            <div key={job._id} className="border-b border-gray-700 py-2 text-xxs">
+            <div key={job._id} className="border-b border-gray-700 px-1 py-2 text-xxs">
               <div className="flex items-center justify-between gap-2">
-                <span>{job.type}</span>
+                <span className="font-medium">{job.type}</span>
                 <div className="flex items-center gap-2">
                   <span>{job.state}</span>
                   {job.state === "failed" && (
                     <button
                       type="button"
-                      onClick={() => retry(job._id)}
+                      onClick={() => onRetry(job._id)}
                       className="monke-button"
                       title="Re-queue this failed job. Asks for an audited reason first."
                     >
@@ -839,6 +898,14 @@ function SignalCostsJobs() {
                   )}
                 </div>
               </div>
+              <p className="mt-1 text-gray-500">
+                created {formatWhen(job.createdAt)}
+                {job.updatedAt ? ` · updated ${formatWhen(job.updatedAt)}` : ""}
+                {job.nextAttemptAt && (job.state === "retry" || job.state === "queued")
+                  ? ` · next ${formatWhen(job.nextAttemptAt)}`
+                  : ""}
+                {job.errorCode ? ` · ${job.errorCode}` : ""}
+              </p>
               {job.errorMessage && (
                 <p className="mt-1 text-red-300">{job.errorMessage}</p>
               )}
@@ -858,7 +925,14 @@ function SignalCostsJobs() {
             </div>
           );
         })}
-      </Box>
-    </div>
+      </ControlScroll>
+      <ControlPager
+        page={pager.page}
+        pageCount={pager.pageCount}
+        total={pager.total}
+        pageSize={pager.pageSize}
+        onPage={pager.setPage}
+      />
+    </Box>
   );
 }

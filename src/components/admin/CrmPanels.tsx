@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Audience, BounceFunnelRow } from "../../../utils/crmAudiences";
 import { HOLDER_ROLE_ID_DEFAULT, type DiscordChannelChoice, type DiscordCountMode, type DiscordWeekTotal } from "../../../utils/crmSources";
-import { visibleItems, type InboxItem } from "../../../utils/crmInbox";
+import { visibleItems, type InboxItem, type InboxType } from "../../../utils/crmInbox";
+import { ControlPager, ControlScroll, formatWhen, useClientPage } from "./ControlChrome";
+
+const INBOX_PAGE = 10;
+const INBOX_TYPE_LABEL: Record<InboxType, string> = {
+  reply_on_x: "Reply on X",
+  community_approval: "Community approval",
+  spotlight_creator: "Spotlight creator",
+};
+
+function inboxWho(item: InboxItem): string {
+  if (item.type === "reply_on_x") return `actor ${item.who}`;
+  if (item.type === "community_approval") return `case ${item.who}`;
+  if (item.who.length > 12) return `${item.who.slice(0, 4)}…${item.who.slice(-4)}`;
+  return item.who;
+}
 
 async function adminApi<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -48,12 +63,26 @@ function bounceCell(value: number | null, reason: "no data" | "not yet"): JSX.El
   return <span>{value}</span>;
 }
 
-function StatTile({ label, value, delta }: { label: string; value: string; delta: string }) {
+function StatTile({
+  label,
+  value,
+  delta,
+  hint,
+}: {
+  label: string;
+  value: string;
+  delta?: string | null;
+  hint?: string;
+}) {
   return (
     <article className="border border-white/15 p-2">
       <p className="text-xxs text-gray-400">{label}</p>
       <p className="mt-0.5 text-base font-semibold text-white">{value}</p>
-      <p className="text-xms text-gray-500">vs last week {delta}</p>
+      {delta != null && delta !== "" ? (
+        <p className="text-xms text-gray-500">vs last week {delta}</p>
+      ) : hint ? (
+        <p className="text-xms text-gray-500">{hint}</p>
+      ) : null}
     </article>
   );
 }
@@ -79,7 +108,7 @@ export function BounceBoard({
           {showAll ? "show 8 weeks" : "show 26 weeks"}
         </button>
       </div>
-      <div className="mt-1.5 overflow-x-auto">
+      <ControlScroll className="mt-1.5">
         <table className="w-full min-w-[760px] text-xxs">
           <thead className="text-gray-400">
             <tr>
@@ -114,7 +143,7 @@ export function BounceBoard({
             })}
           </tbody>
         </table>
-      </div>
+      </ControlScroll>
       <details className="mt-2">
         <summary className="cursor-pointer text-xxs text-gray-300">ⓘ about these numbers</summary>
         <div className="mt-2 space-y-1 text-xxs text-gray-400">
@@ -135,9 +164,9 @@ export function AudienceBoard({
   deltas?: Record<string, string>;
 }) {
   return (
-    <div className="overflow-x-auto border border-white/15">
+    <ControlScroll>
       <table className="w-full min-w-[560px] text-xxs">
-        <thead className="bg-white/5 text-gray-400">
+        <thead className="text-gray-400">
           <tr>
             <th className="px-2 py-1 text-left">audience</th>
             <th className="px-2 py-1 text-right">count</th>
@@ -167,7 +196,7 @@ export function AudienceBoard({
           })}
         </tbody>
       </table>
-    </div>
+    </ControlScroll>
   );
 }
 
@@ -179,13 +208,21 @@ function CompactInboxRows({
   onChange?: (key: string, patch: { status?: string; assignee?: string; snoozeDays?: number }) => void;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1.5 p-1.5">
       {items.map((item) => (
-        <article key={item.key} className="grid gap-2 border border-white/15 p-1.5 text-xxs lg:grid-cols-[0.7fr_1fr_1fr_auto] lg:items-center">
-          <p className="truncate text-gray-400" title={item.type}>{item.type}</p>
-          <p className="truncate text-gray-300" title={item.who}>{item.who}</p>
+        <article key={item.key} className="grid gap-2 border border-white/15 p-2 text-xxs lg:grid-cols-[1fr_1.1fr_1.4fr_0.7fr_auto] lg:items-center">
+          <div>
+            <p className="font-medium text-gray-200">{INBOX_TYPE_LABEL[item.type]}</p>
+            <p className="truncate text-gray-500" title={item.what}>{item.what}</p>
+          </div>
+          <p className="truncate text-gray-300" title={item.who}>{inboxWho(item)}</p>
           <p className="truncate text-gray-200" title={item.action}>{item.action}</p>
-          <div className="flex items-center gap-1.5 lg:justify-end">
+          <div className="text-gray-500">
+            <p title={item.openedAt}>opened {formatWhen(item.openedAt)}</p>
+            {item.snoozeUntil && <p title={item.snoozeUntil}>snoozed → {formatWhen(item.snoozeUntil)}</p>}
+            {item.closedAt && <p title={item.closedAt}>closed {formatWhen(item.closedAt)}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
             {item.link ? <a className="underline" href={item.link} target="_blank" rel="noreferrer">open</a> : <span className="text-gray-500">no link</span>}
             <input
               className="w-24 border border-white/20 bg-transparent px-1.5 py-0.5 text-white"
@@ -216,12 +253,28 @@ export function InboxBoard({
   waiting: string[];
   onChange?: (key: string, patch: { status?: string; assignee?: string; snoozeDays?: number }) => void;
 }) {
+  const pager = useClientPage(items, INBOX_PAGE);
   return (
     <div className="space-y-3">
       {waiting.map((note) => (
         <p key={note} className="border border-amber-300/40 p-2 text-xxs text-amber-300">{note}</p>
       ))}
-      {items.length === 0 ? <p className="text-xxs text-gray-400">Nothing to do.</p> : <CompactInboxRows items={items} onChange={onChange} />}
+      {items.length === 0 ? (
+        <p className="text-xxs text-gray-400">Nothing in this tab.</p>
+      ) : (
+        <>
+          <ControlScroll tall className="control-scroll--bare">
+            <CompactInboxRows items={pager.slice} onChange={onChange} />
+          </ControlScroll>
+          <ControlPager
+            page={pager.page}
+            pageCount={pager.pageCount}
+            total={pager.total}
+            pageSize={pager.pageSize}
+            onPage={pager.setPage}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -339,12 +392,20 @@ export function CrmAudiences() {
 
   return (
     <section aria-label="CRM audiences">
-      <p className="max-w-2xl text-sm text-gray-400">audiences</p>
+      <p className="control-pin__lede mt-1">
+        Weekly audience counts from Bounce, Discord holders, and MonkeSignal advocates. Scroll the tables; week deltas only show when both weeks have data.
+      </p>
       {error && <p className="mt-2 text-xxs text-red-300">{error}</p>}
 
       <div className="mt-2 grid gap-2 md:grid-cols-3 xl:grid-cols-6">
         {tiles.map((tile) => (
-          <StatTile key={tile.label} label={tile.label} value={tile.value === null ? "-" : String(tile.value)} delta={tile.delta} />
+          <StatTile
+            key={tile.label}
+            label={tile.label}
+            value={tile.value === null ? "-" : String(tile.value)}
+            delta={tile.delta === "-" ? null : tile.delta}
+            hint={tile.delta === "-" ? "no week delta yet" : undefined}
+          />
         ))}
       </div>
       <p className="mt-2 text-xxs text-gray-400">
@@ -441,27 +502,33 @@ export function CrmInbox() {
   const listed = useMemo(() => {
     const now = new Date();
     const source = items ?? [];
-    const toDo = visibleItems(source, now).slice(0, 12);
-    const snoozed = source.filter((item) => item.status === "todo" && item.snoozeUntil && new Date(item.snoozeUntil).getTime() > now.getTime()).slice(0, 12);
-    const done = source.filter((item) => item.status !== "todo").slice(0, 12);
+    const toDo = visibleItems(source, now);
+    const snoozed = source.filter(
+      (item) => item.status === "todo" && item.snoozeUntil && new Date(item.snoozeUntil).getTime() > now.getTime(),
+    );
+    const done = source.filter((item) => item.status !== "todo");
     return { toDo, snoozed, done };
   }, [items]);
 
   const rows = tab === "todo" ? listed.toDo : tab === "snoozed" ? listed.snoozed : listed.done;
   const tiles = [
-    { label: "to do", value: listed.toDo.length },
-    { label: "snoozed", value: listed.snoozed.length },
-    { label: "done", value: listed.done.length },
-    { label: "visible cap", value: 12 },
+    { label: "to do", value: listed.toDo.length, hint: "ready to work" },
+    { label: "snoozed", value: listed.snoozed.length, hint: "hidden until date" },
+    { label: "done / skipped", value: listed.done.length, hint: "closed this period" },
   ];
 
   return (
     <section aria-label="Weekly action inbox">
-      <p className="max-w-2xl text-sm text-gray-400">inbox</p>
+      <p className="control-pin__lede mt-1">
+        Hand-action queue for the week: thank eligible X posts, decide community applications, and pick Studio creators to spotlight.
+        Nothing here posts automatically — open the link, do the work, then mark done / skip / snooze.
+      </p>
       {error && <p className="mt-2 text-xxs text-red-300">{error}</p>}
 
-      <div className="mt-3 grid gap-3 md:grid-cols-4">
-        {tiles.map((tile) => <StatTile key={tile.label} label={tile.label} value={String(tile.value)} delta="-" />)}
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        {tiles.map((tile) => (
+          <StatTile key={tile.label} label={tile.label} value={String(tile.value)} hint={tile.hint} />
+        ))}
       </div>
 
       <div className="mt-4 flex gap-2 text-xxs">
@@ -471,7 +538,7 @@ export function CrmInbox() {
       </div>
 
       <div className="mt-3">
-        <InboxBoard items={rows} waiting={waiting} onChange={onChange} />
+        <InboxBoard items={rows} waiting={tab === "todo" ? waiting : []} onChange={onChange} />
       </div>
     </section>
   );

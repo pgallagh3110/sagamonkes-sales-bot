@@ -85,13 +85,14 @@ export function StrategyGrowth() {
 
   return (
     <section aria-label="Strategy growth">
-      <p className="max-w-2xl text-sm text-gray-400">growth</p>
+      <p className="control-pin__lede mt-1">
+        Snapshot of measured growth inputs Monke Control already holds. Cards without a live source stay marked disconnected — this page does not invent week-over-week deltas.
+      </p>
       <div className="mt-3 grid gap-3 md:grid-cols-3 xl:grid-cols-6">
         {headline.map((card) => (
           <article key={card.key} className="border border-white/15 p-3">
             <div className="text-xxs text-gray-400">{card.name}</div>
             <div className="mt-1 text-lg font-semibold text-white">{card.value}</div>
-            <p className="text-xxs text-gray-500">vs last week -</p>
           </article>
         ))}
       </div>
