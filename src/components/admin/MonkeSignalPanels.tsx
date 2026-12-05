@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ControlPager, ControlScroll, formatWhen, useClientPage } from "./ControlChrome";
+import { ControlPager, ControlScroll, ControlTip, formatWhen, useClientPage } from "./ControlChrome";
 
 const JOBS_PAGE = 15;
 
@@ -820,38 +820,32 @@ function SignalCostsJobs() {
             </ControlScroll>
           )}
         </Box>
-        <Box title="bounded run preview">
+        <Box title="discovery & recognition">
+          <p className="mb-3 max-w-xl text-xxs leading-relaxed text-gray-400">
+            Estimate first if you want a cost check. Pull history spends SocialData. Finish recognition only clears the classify queue for posts already stored.
+          </p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={createPreview}
-              className="monke-button"
-              title="Estimate cost only for 2 streams × 1 page. Does not call SocialData or start a job."
-            >
-              preview 2 streams · 1 page
-            </button>
-            <button
-              type="button"
-              onClick={runCatchup}
-              className="monke-button"
-              title="Spend real money: search approved saga streams back up to 365 days, store posts with real tweet times, then classify with MonkeVision. Needs system enabled."
-            >
-              run catch-up…
-            </button>
-            <button
-              type="button"
-              onClick={drainClassify}
-              className="monke-button"
-              title="Drain queued/retrying classify_post recognition jobs without starting new discovery."
-            >
-              drain recognition
-            </button>
+            <ControlTip tip="Dry run only. Estimates cost for 2 streams × 1 page. No SocialData calls, no job.">
+              <button type="button" onClick={createPreview} className="monke-button">
+                estimate cost
+              </button>
+            </ControlTip>
+            <ControlTip tip="Paid. Asks how many days back (1–365), pulls saga streams into the DB with real tweet times, then queues recognition. Needs paid work on.">
+              <button type="button" onClick={runCatchup} className="monke-button">
+                pull history…
+              </button>
+            </ControlTip>
+            <ControlTip tip="No new search. Works through queued/retrying classify jobs (MonkeVision) for posts already saved. Use after a pull stalls on rate limits.">
+              <button type="button" onClick={drainClassify} className="monke-button">
+                finish recognition
+              </button>
+            </ControlTip>
           </div>
           {preview && (
             <div className="mt-3 text-xxs leading-relaxed text-gray-300">
-              maximum ${(preview.estimatedMaxCostMicroUsd / 1_000_000).toFixed(4)} ·
+              estimate ${(preview.estimatedMaxCostMicroUsd / 1_000_000).toFixed(4)} ·
               {preview.budgetAllowed ? " within run cap" : " blocked by cap/pause"}
-              <p className="mt-2 text-amber-300">Preview only. Use catch-up to start paid discovery.</p>
+              <p className="mt-2 text-amber-300">Estimate only — use pull history to spend.</p>
             </div>
           )}
           {catchupNote && <p className="mt-3 text-xxs text-emerald-300">{catchupNote}</p>}

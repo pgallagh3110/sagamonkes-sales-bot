@@ -108,3 +108,21 @@ export function useClientPage<T>(items: T[], pageSize: number) {
     setPage,
   };
 }
+
+/** Narrow hover tip that stays on-screen (max ~12rem). Prefer over native title. */
+export function ControlTip({
+  tip,
+  children,
+}: {
+  tip: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className="control-tip">
+      {children}
+      <span className="control-tip__bubble" role="tooltip">
+        {tip}
+      </span>
+    </span>
+  );
+}
