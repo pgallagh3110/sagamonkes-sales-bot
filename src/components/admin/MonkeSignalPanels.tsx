@@ -689,9 +689,20 @@ function SignalCostsJobs() {
   };
 
   const runCatchup = async () => {
+    const daysRaw = window.prompt(
+      "How many days back should SocialData search? (1–365, real tweet times are stored)",
+      "90",
+    );
+    if (daysRaw == null) return;
+    const backfillDays = Number.parseInt(daysRaw.trim(), 10);
+    if (!Number.isSafeInteger(backfillDays) || backfillDays < 1 || backfillDays > 365) {
+      setError("Catch-up days must be a whole number from 1 to 365.");
+      return;
+    }
+    const pages = Math.min(50, Math.max(10, Math.ceil(backfillDays / 7)));
     if (
       !window.confirm(
-        "Run a 30-day SocialData catch-up on the two approved saga streams? This spends real money and needs paid work enabled plus Coolify SocialData/MonkeVision flags.",
+        `Run a ${backfillDays}-day SocialData catch-up (${pages} pages/stream) on the two approved saga streams? This spends real money and needs paid work enabled plus Coolify SocialData/MonkeVision flags.`,
       )
     ) {
       return;
@@ -706,34 +717,34 @@ function SignalCostsJobs() {
         body: JSON.stringify({
           expectedRevision: current.settings.revision,
           pollMinutes: current.settings.pollMinutes,
-          maxPagesPerStreamRun: Math.max(current.settings.maxPagesPerStreamRun, 10),
-          maxProfilesPerDay: Math.max(current.settings.maxProfilesPerDay, 500),
+          maxPagesPerStreamRun: Math.max(current.settings.maxPagesPerStreamRun, pages),
+          maxProfilesPerDay: Math.max(current.settings.maxProfilesPerDay, 2_000),
           maxActiveSeeds: current.settings.maxActiveSeeds,
-          monthlyBudgetMicroUsd: Math.max(current.settings.monthlyBudgetMicroUsd, 20_000_000),
-          dailyBudgetMicroUsd: Math.max(current.settings.dailyBudgetMicroUsd, 5_000_000),
-          runBudgetMicroUsd: Math.max(current.settings.runBudgetMicroUsd, 5_000_000),
+          monthlyBudgetMicroUsd: Math.max(current.settings.monthlyBudgetMicroUsd, 50_000_000),
+          dailyBudgetMicroUsd: Math.max(current.settings.dailyBudgetMicroUsd, 20_000_000),
+          runBudgetMicroUsd: Math.max(current.settings.runBudgetMicroUsd, 20_000_000),
           features: current.settings.features,
-          reason: "Raise caps for a bounded 30-day MonkeSignal catch-up",
+          reason: `Raise caps for a bounded ${backfillDays}-day MonkeSignal catch-up`,
         }),
       });
       if (!raised?.settings?.enabled) {
         await signalApi("enable", {
           method: "POST",
           body: JSON.stringify({
-            reason: "Enable paid work for the 30-day MonkeSignal catch-up",
+            reason: `Enable paid work for the ${backfillDays}-day MonkeSignal catch-up`,
           }),
         });
       }
       const started = await signalApi<{ jobId: string; state: string }>("jobs/catchup", {
         method: "POST",
         body: JSON.stringify({
-          reason: "Owner-approved 30-day accurate catch-up from Monke Control",
-          backfillDays: 30,
-          maxPagesPerStream: 10,
+          reason: `Owner-approved ${backfillDays}-day accurate catch-up from Monke Control`,
+          backfillDays,
+          maxPagesPerStream: pages,
         }),
       });
       setCatchupNote(
-        `Catch-up ${started.state}. Job ${started.jobId}. Refresh jobs in a minute; eligible events rise after classification.`,
+        `Catch-up ${started.state} (${backfillDays}d · ${pages} pages/stream). Job ${started.jobId}. Refresh jobs shortly; drain recognition if classify jobs queue.`,
       );
       load();
     } catch (value: any) {
@@ -823,9 +834,9 @@ function SignalCostsJobs() {
               type="button"
               onClick={runCatchup}
               className="monke-button"
-              title="Spend real money: search the last 30 days on 2 approved saga streams, store posts, then classify with MonkeVision. Needs system enabled."
+              title="Spend real money: search approved saga streams back up to 365 days, store posts with real tweet times, then classify with MonkeVision. Needs system enabled."
             >
-              run 30-day catch-up
+              run catch-up…
             </button>
             <button
               type="button"
