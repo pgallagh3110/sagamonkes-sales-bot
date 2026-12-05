@@ -811,24 +811,53 @@ function SignalCostsJobs() {
         </Box>
       </div>
       <Box title="recent jobs">
-        {jobs.length === 0 ? <p className="text-xxs text-gray-400">No jobs recorded.</p> : jobs.slice(0, 20).map((job) => (
-          <div key={job._id} className="flex items-center justify-between gap-2 border-b border-gray-700 py-2 text-xxs">
-            <span>{job.type}</span>
-            <div className="flex items-center gap-2">
-              <span>{job.state}</span>
-              {job.state === "failed" && (
-                <button
-                  type="button"
-                  onClick={() => retry(job._id)}
-                  className="monke-button"
-                  title="Re-queue this failed job. Asks for an audited reason first."
-                >
-                  retry
-                </button>
+        {jobs.length === 0 ? <p className="text-xxs text-gray-400">No jobs recorded.</p> : jobs.slice(0, 20).map((job) => {
+          const summary = job.counters?.summary;
+          const streamBits = Array.isArray(summary?.streams)
+            ? summary.streams.map((stream: any) => {
+                const detail = stream.error
+                  ? `${stream.streamId}: ${stream.error}`
+                  : `${stream.streamId}: ${stream.state} · ${stream.pages ?? 0}p · ${stream.observed ?? 0} posts`;
+                return detail;
+              })
+            : [];
+          return (
+            <div key={job._id} className="border-b border-gray-700 py-2 text-xxs">
+              <div className="flex items-center justify-between gap-2">
+                <span>{job.type}</span>
+                <div className="flex items-center gap-2">
+                  <span>{job.state}</span>
+                  {job.state === "failed" && (
+                    <button
+                      type="button"
+                      onClick={() => retry(job._id)}
+                      className="monke-button"
+                      title="Re-queue this failed job. Asks for an audited reason first."
+                    >
+                      retry
+                    </button>
+                  )}
+                </div>
+              </div>
+              {job.errorMessage && (
+                <p className="mt-1 text-red-300">{job.errorMessage}</p>
+              )}
+              {streamBits.length > 0 && (
+                <ul className="mt-1 space-y-1 text-gray-400">
+                  {streamBits.map((bit: string) => (
+                    <li key={bit}>{bit}</li>
+                  ))}
+                </ul>
+              )}
+              {typeof summary?.classified === "number" && (
+                <p className="mt-1 text-gray-500">
+                  classified {summary.classified}
+                  {summary.sinceDay ? ` · since ${summary.sinceDay}` : ""}
+                </p>
               )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </Box>
     </div>
   );
