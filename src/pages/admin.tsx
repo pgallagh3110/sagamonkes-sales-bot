@@ -893,7 +893,7 @@ function ApiDocsPanel() {
           </li>
           <li>Only GET requests. Responses are JSON.</li>
           <li>Keys are for servers: don&apos;t put one in a browser page or mobile app, where anyone can read it. Requests from other websites&apos; pages are blocked anyway.</li>
-          <li>Scores change about once a day, so cache responses and check <code className="text-xs">/status</code> to know when to refresh.</li>
+          <li>Scores update every 6 hours, so cache responses and check <code className="text-xs">/status</code> to know when to refresh.</li>
         </ul>
         <div className="mt-4">
           <Code>{`curl -H "Authorization: Bearer mm_live_…" \\\n  "${API_BASE}/leaderboard?limit=10"`}</Code>
@@ -1284,7 +1284,7 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
     <div>
       <PagePin title={title}>
         <div className="control-stats cols-3">
-          <Stat label="scores updated" value={ago(status.scoresUpdatedAt)} tone={fresh ? "ok" : "bad"} detail="the cron runs once a day" />
+          <Stat label="scores updated" value={ago(status.scoresUpdatedAt)} tone={fresh ? "ok" : "bad"} detail="updates run every 6 hours" />
           <Stat
             label="now"
             value={running ? "updating" : "idle"}
