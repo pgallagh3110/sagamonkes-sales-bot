@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Sora } from "next/font/google";
 import { useRouter } from "next/router";
 import { signIn, signOut, useSession } from "next-auth/react";
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { API_BASE, COMMON_ERRORS, ENDPOINTS, Endpoint, MONKE_SHAPE, RATE_HEADERS, USER_SHAPE } from "../../utils/apiDocs";
 import {
   MonkeSignalAdminPanel,
@@ -51,13 +51,13 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community" | "growth" | "audiences" | "inbox";
+type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "points" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community" | "growth" | "audiences" | "inbox";
 
 // The side menu: one section per app. A new page is one more line here.
 const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] = [
   { title: null, tabs: [{ id: "overview", label: "overview" }] },
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
-  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
+  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "points", label: "points" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
   { title: "mechamonke", tabs: [{ id: "weekly", label: "weekly post" }, { id: "alerts", label: "alerts" }] },
   { title: "strategy", tabs: [{ id: "growth", label: "growth" }, { id: "audiences", label: "audiences" }, { id: "inbox", label: "inbox" }] },
   { title: "monkesignal", tabs: [
@@ -294,7 +294,7 @@ function Dashboard() {
 
   const botTab = tab === "health" || tab === "pings" || tab === "settings";
   const title = pageTitle(tab);
-  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "overview" || tab === "growth" || tab === "audiences" || tab === "inbox" || (tab.startsWith("signal-") && tab !== "signal-community");
+  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "overview" || tab === "growth" || tab === "audiences" || tab === "inbox" || (tab.startsWith("signal-") && tab !== "signal-community");
 
   return (
     <div>
@@ -312,6 +312,7 @@ function Dashboard() {
       {tab === "pings" && settings && <TraitPings title={title} settings={settings} setSettings={setSettings} catalog={catalog} roles={roles} />}
       {tab === "settings" && settings && <SettingsPanel settings={settings} setSettings={setSettings} />}
       {tab === "updates" && <MeritsUpdatesPanel title={title} />}
+      {tab === "points" && <MeritsPointsPanel title={title} />}
       {tab === "weekly" && <WeeklyPostPanel />}
       {tab === "keys" && <ApiKeysPanel />}
       {tab === "docs" && <ApiDocsPanel />}
@@ -1230,14 +1231,23 @@ function AlertSettingsCard({ data, reload }: { data: OverviewData; reload: () =>
 
 // ---- MonkeMerits updates ---------------------------------------------------
 interface MeritsStatus {
-  running: { job: string; startedAt: string } | null;
+  running: { job: string; startedAt: string; progress?: { step?: string; lookups?: { done: number; total: number } | null; at?: string } } | null;
   last: { job: string; startedAt: string; finishedAt: string; ok: boolean; failed: string[]; error: string | null } | null;
   scoresUpdatedAt: string | null;
-  totals: { records: number; holders: number; discordLinked: number; discordVerified: number; topScore: number; topUser: string | null };
+  totals: { records: number; holders: number; discordLinked: number; discordVerified: number; topScore: number; topUser: string | null; seekers: number; seekersLinked: number };
+  lastFullCheck: { startedAt: string; finishedAt: string } | null;
   canRun: boolean;
 }
 
-const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation" };
+const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation", "full-check": "full check" };
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// "seekers: 12,300 of 156,000 asked" for a running update
+function progressText(p?: NonNullable<MeritsStatus["running"]>["progress"]): string | null {
+  if (!p?.step) return null;
+  const l = p.lookups;
+  return l && l.total ? `${p.step}: ${l.done.toLocaleString()} of ${l.total.toLocaleString()} asked (${Math.floor((l.done / l.total) * 100)}%)` : p.step;
+}
 const minutes = (a: string, b: string) => `${Math.max(1, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60_000))} min`;
 
 function MeritsUpdatesPanel({ title }: { title: string }) {
@@ -1257,8 +1267,12 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
     return () => clearInterval(t);
   }, [status?.running, load]);
 
-  const run = async (job: "all" | "leaderboard") => {
-    const what = job === "all" ? "a full update (about 30 minutes: every collection, then scores)" : "a score recalculation (a few minutes, from the data already collected)";
+  const run = async (job: "all" | "leaderboard" | "full-check") => {
+    const what = {
+      all: "a full update (10–30 minutes: every collection, then scores)",
+      leaderboard: "a score recalculation (a few minutes, from the data already collected)",
+      "full-check": "a full check: a full update that asks Matrica about every Seeker wallet, so everything is up to date as of now (1–2 hours; do it before an airdrop)",
+    }[job];
     if (!window.confirm(`Start ${what}?`)) return;
     setBusy(true);
     setMsg(null);
@@ -1283,19 +1297,24 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
   return (
     <div>
       <PagePin title={title}>
-        <div className="control-stats cols-3">
+        <div className="control-stats cols-4">
           <Stat label="scores updated" value={ago(status.scoresUpdatedAt)} tone={fresh ? "ok" : "bad"} detail="updates run every 6 hours" />
           <Stat
             label="now"
             value={running ? "updating" : "idle"}
             tone={running ? "warn" : undefined}
-            detail={running ? `${JOB_NAMES[running.job] ?? running.job}, started ${ago(running.startedAt)}` : undefined}
+            detail={running ? `${JOB_NAMES[running.job] ?? running.job}, started ${ago(running.startedAt)}${progressText(running.progress) ? ` · ${progressText(running.progress)}` : ""}` : undefined}
           />
           <Stat
             label="last run"
             value={last ? (last.ok ? "worked" : "failed") : "none"}
             tone={lastTone}
             detail={last ? `${JOB_NAMES[last.job] ?? last.job}, ${ago(last.finishedAt)}, took ${minutes(last.startedAt, last.finishedAt)}` : undefined}
+          />
+          <Stat
+            label="full check"
+            value={status.lastFullCheck ? `as of ${when(status.lastFullCheck.startedAt)}` : "not run yet"}
+            detail={`${totals.seekersLinked.toLocaleString()} of ${totals.seekers.toLocaleString()} seekers on matrica`}
           />
         </div>
         <div className="control-stats cols-4 mt-3">
@@ -1318,6 +1337,7 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
         <Panel title="run an update" className="mt-6">
           <p className="mb-4 text-xxs leading-relaxed text-gray-300">
             The Coolify cron does this on its own every 6 hours. Run one by hand after fixing a failed update, or to see a change straight away.
+            Before an airdrop, run a <b>full check</b>: it also asks Matrica about every Seeker wallet, so the lists are complete as of when it starts.
           </p>
           <div className="flex flex-wrap gap-3">
             <button onClick={() => run("all")} disabled={busy || !!running || !status.canRun} className="monke-button monke-button-active">
@@ -1325,6 +1345,9 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
             </button>
             <button onClick={() => run("leaderboard")} disabled={busy || !!running || !status.canRun} className="monke-button">
               recalculate scores
+            </button>
+            <button onClick={() => run("full-check")} disabled={busy || !!running || !status.canRun} className="monke-button" title="Asks Matrica about every Seeker wallet: before an airdrop">
+              full check
             </button>
             <button onClick={load} className="monke-button">
               refresh
@@ -1335,6 +1358,372 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
       ) : (
         <p className="mt-6 text-xs text-gray-500">Updates run on their own every 6 hours (Coolify cron).</p>
       )}
+    </div>
+  );
+}
+
+// ---- MonkeMerits points table ----------------------------------------------
+interface MeritRule {
+  id: string;
+  kind: string;
+  group: "holder" | "trifecta" | "general";
+  label: string;
+  description: string;
+  points: number;
+  enabled: boolean;
+  order: number;
+  trait?: string;
+  needs?: number;
+  collection?: string;
+}
+interface RulesVersion { version: number; rules: MeritRule[]; updatedAt: string | null; updatedBy: string | null; note: string; replacedAt: string | null; replacedBy: string | null }
+interface PointsData { table: RulesVersion | null; history: RulesVersion[]; canPublish: boolean }
+interface PreviewMove { name: string | null; from: number; to: number; rankFrom: number; rankTo: number }
+interface RuleChange { id: string; label: string; added?: boolean; removed?: boolean; fields?: { field: string; from: unknown; to: unknown }[] }
+interface PointsPreview {
+  baseVersion: number;
+  holders: number;
+  changes: RuleChange[];
+  scores: { up: number; down: number; same: number };
+  total: { before: number; after: number };
+  biggest: PreviewMove[];
+  top: PreviewMove[];
+  byRule: { id: string; label: string; before: { holders: number; points: number }; after: { holders: number; points: number } }[];
+}
+
+// Kept in step with monkemerits-back update/rules.js (it refuses anything else)
+const RULE_TRAITS = ["Head", "Fur", "Clothing", "Mouth", "Eyes", "Wave", "Background"];
+const RULE_COLLECTIONS: Record<string, string> = { genesis: "saga genesis token", squatchs: "solsquatch", datcats: "datcat", seekers: "seeker genesis token" };
+const RULE_GROUPS: MeritRule["group"][] = ["holder", "trifecta", "general"];
+
+function ruleCounts(r: MeritRule): string {
+  switch (r.kind) {
+    case "per_unlisted_monke": return "each unlisted monke";
+    case "all_unlisted": return "every monke unlisted";
+    case "trait_set": return `every ${String(r.trait).toLowerCase()} value among unlisted monkes`;
+    case "holds": return `holds a ${RULE_COLLECTIONS[r.collection ?? ""] ?? r.collection}`;
+    case "trifecta": return "unlisted monke + solsquatch + datcat";
+    case "discord_role": return "discord holder role";
+    default: return r.kind;
+  }
+}
+
+// What changed between two tables, in words ("all furs: points 125 → 150")
+function describeChanges(from: MeritRule[], to: MeritRule[]): string[] {
+  const before = new Map(from.map((r) => [r.id, r]));
+  const out: string[] = [];
+  for (const r of to) {
+    const old = before.get(r.id);
+    if (!old) { out.push(`${r.label}: added (${r.points} merits)`); continue; }
+    const bits: string[] = [];
+    if (old.points !== r.points) bits.push(`points ${old.points} → ${r.points}`);
+    if (old.enabled !== r.enabled) bits.push(r.enabled ? "turned on" : "turned off");
+    if ((old.needs ?? null) !== (r.needs ?? null)) bits.push(`needs ${old.needs} → ${r.needs}`);
+    if (old.label !== r.label) bits.push(`renamed from "${old.label}"`);
+    if (old.description !== r.description) bits.push("description changed");
+    if (old.group !== r.group) bits.push(`moved to ${r.group}`);
+    if (old.order !== r.order) bits.push("reordered");
+    if (bits.length) out.push(`${r.label}: ${bits.join(", ")}`);
+  }
+  const ids = new Set(to.map((r) => r.id));
+  for (const r of from) if (!ids.has(r.id)) out.push(`${r.label}: removed`);
+  return out;
+}
+
+const copyRules = (rules: MeritRule[]) => [...rules].sort((a, b) => a.order - b.order).map((r) => ({ ...r }));
+const n = (x: number) => x.toLocaleString();
+
+function MeritsPointsPanel({ title }: { title: string }) {
+  const [data, setData] = useState<PointsData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<MeritRule[]>([]);
+  const [wording, setWording] = useState<string | null>(null); // rule id whose wording is open
+  const [preview, setPreview] = useState<{ key: string; result: PointsPreview } | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<"preview" | "publish" | null>(null);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "warn"; text: string } | null>(null);
+  const [adding, setAdding] = useState<{ kind: "trait_set" | "holds"; trait: string; needs: number; collection: string; label: string; description: string; points: number; group: MeritRule["group"] }>({
+    kind: "trait_set", trait: "Background", needs: 1, collection: "seekers", label: "", description: "", points: 50, group: "holder",
+  });
+
+  const load = useCallback(() => {
+    api<PointsData>("/api/admin/merits-points")
+      .then((d) => {
+        setData(d);
+        setDraft(d.table ? copyRules(d.table.rules) : []);
+        setPreview(null);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  if (error) return <><PagePin title={title} /><Note tone="bad">{error}</Note></>;
+  if (!data) return <><PagePin title={title} /><p className="text-xs">loading…</p></>;
+  const table = data.table;
+  if (!table) {
+    return (
+      <>
+        <PagePin title={title} />
+        <Note tone="warn">The points table doesn&apos;t exist yet: the next merits update creates it with the points in use now. Check back after that.</Note>
+      </>
+    );
+  }
+
+  const live = copyRules(table.rules);
+  const draftKey = JSON.stringify(draft);
+  const edits = describeChanges(live, draft);
+  const previewed = preview?.key === draftKey ? preview.result : null;
+  const set = (id: string, change: Partial<MeritRule>) => setDraft((rules) => rules.map((r) => (r.id === id ? { ...r, ...change } : r)));
+  const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
+
+  const runPreview = async () => {
+    setBusy("preview");
+    setMsg(null);
+    try {
+      const result = await api<PointsPreview>("/api/admin/merits-points", { method: "POST", body: JSON.stringify({ action: "preview", rules: draft }) });
+      setPreview({ key: draftKey, result });
+    } catch (e: any) {
+      setMsg({ tone: "bad", text: e.message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const publish = async () => {
+    if (!previewed) return;
+    if (!window.confirm(`Publish these points as version ${table.version + 1}? ${n(previewed.scores.up)} holders go up and ${n(previewed.scores.down)} go down, straight away.`)) return;
+    setBusy("publish");
+    setMsg(null);
+    try {
+      const r = await api<{ version: number; unchanged?: boolean; rescore?: string }>("/api/admin/merits-points", {
+        method: "POST",
+        body: JSON.stringify({ action: "publish", rules: draft, baseVersion: table.version, note }),
+      });
+      setMsg(
+        r.unchanged
+          ? { tone: "warn", text: "Nothing to publish: that's the table already in force." }
+          : r.rescore === "started"
+            ? { tone: "ok", text: `Version ${r.version} published. Scores are being recalculated now (a few minutes; see updates).` }
+            : { tone: "ok", text: `Version ${r.version} published. An update is running, so the new points apply when it finishes or at the next update.` },
+      );
+      setNote("");
+      load();
+    } catch (e: any) {
+      setMsg({ tone: "bad", text: e.message });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const addRule = () => {
+    const a = adding;
+    const base = a.kind === "trait_set" ? `${a.trait.toLowerCase()}_set` : `holds_${a.collection}`;
+    let id = base;
+    for (let i = 2; draft.some((r) => r.id === id); i++) id = `${base}_${i}`;
+    const rule: MeritRule = {
+      id, kind: a.kind, group: a.group, label: a.label.trim(), description: a.description.trim(), points: a.points, enabled: true,
+      order: Math.max(0, ...draft.map((r) => r.order)) + 1,
+      ...(a.kind === "trait_set" ? { trait: a.trait, needs: a.needs } : { collection: a.collection }),
+    };
+    setDraft((rules) => [...rules, rule]);
+    setAdding({ ...a, label: "", description: "" });
+  };
+
+  const versions = [table, ...data.history.filter((h) => h.version !== table.version)];
+
+  return (
+    <div>
+      <PagePin title={title}>
+        <div className="control-stats cols-3">
+          <Stat label="points table" value={`version ${table.version}`} detail={`${live.filter((r) => r.enabled).length} of ${live.length} merits on`} />
+          <Stat label="last changed" value={ago(table.updatedAt)} detail={table.updatedBy ? `by ${table.updatedBy}` : undefined} />
+          <Stat label="your edits" value={edits.length ? `${edits.length} change${edits.length > 1 ? "s" : ""}` : "none"} tone={edits.length ? "warn" : undefined} detail={edits.length ? (previewed ? "previewed" : "preview to publish") : "edit below"} />
+        </div>
+      </PagePin>
+
+      <Panel title="merits" className="mt-6">
+        <table className="w-full border-collapse text-left text-xxs">
+          <thead>
+            <tr className="text-gray-400">
+              <th className="py-1 pr-2 font-normal">merit</th>
+              <th className="py-1 pr-2 font-normal">counts for</th>
+              <th className="w-24 py-1 pr-2 font-normal">points</th>
+              <th className="w-10 py-1 pr-2 font-normal">on</th>
+              <th className="w-24 py-1 font-normal"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {draft.map((r) => {
+              const old = live.find((x) => x.id === r.id);
+              const changed = !old || JSON.stringify(old) !== JSON.stringify(r);
+              return (
+                <Fragment key={r.id}>
+                  <tr className={`border-t border-gray-700 ${changed ? "text-amber-300" : ""} ${r.enabled ? "" : "opacity-60"}`}>
+                    <td className="py-1 pr-2">
+                      <input type="text" value={r.label} onChange={(e) => set(r.id, { label: e.target.value })} className="w-full" maxLength={60} />
+                    </td>
+                    <td className="py-1 pr-2">
+                      {ruleCounts(r)}
+                      {r.kind === "trait_set" && (
+                        <> (needs <input type="number" min={1} max={100} value={Number.isNaN(r.needs) ? "" : r.needs} onChange={(e) => set(r.id, { needs: num(e.target.value) })} className="w-14" />)</>
+                      )}
+                      {r.kind === "per_unlisted_monke" && " (points each)"}
+                    </td>
+                    <td className="py-1 pr-2">
+                      <input type="number" min={0} max={100000} value={Number.isNaN(r.points) ? "" : r.points} onChange={(e) => set(r.id, { points: num(e.target.value) })} className="w-20" />
+                    </td>
+                    <td className="py-1 pr-2">
+                      <input type="checkbox" checked={r.enabled} onChange={(e) => set(r.id, { enabled: e.target.checked })} aria-label={`${r.label} on`} />
+                    </td>
+                    <td className="py-1 text-right">
+                      <button type="button" onClick={() => setWording(wording === r.id ? null : r.id)} className="text-gray-400 underline">wording</button>
+                      {!old && (
+                        <button type="button" onClick={() => setDraft((rules) => rules.filter((x) => x.id !== r.id))} className="ml-2 text-red-400 underline">remove</button>
+                      )}
+                    </td>
+                  </tr>
+                  {wording === r.id && (
+                    <tr>
+                      <td colSpan={5} className="pb-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input type="text" value={r.description} onChange={(e) => set(r.id, { description: e.target.value })} className="min-w-[20rem] flex-1" maxLength={300} placeholder="shown on the website's help" />
+                          <select value={r.group} onChange={(e) => set(r.id, { group: e.target.value as MeritRule["group"] })}>
+                            {RULE_GROUPS.map((g) => <option key={g} value={g}>{g} bonuses</option>)}
+                          </select>
+                          <input type="number" value={r.order} onChange={(e) => set(r.id, { order: num(e.target.value) })} className="w-16" title="order on the website" />
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+
+        <details className="mt-3 text-xxs">
+          <summary className="cursor-pointer text-gray-400">add a merit (trait set or holding a collection)</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <select value={adding.kind} onChange={(e) => setAdding({ ...adding, kind: e.target.value as "trait_set" | "holds" })}>
+              <option value="trait_set">every value of a trait</option>
+              <option value="holds">holds a collection</option>
+            </select>
+            {adding.kind === "trait_set" ? (
+              <>
+                <select value={adding.trait} onChange={(e) => setAdding({ ...adding, trait: e.target.value })}>
+                  {RULE_TRAITS.map((t) => <option key={t} value={t}>{t.toLowerCase()}</option>)}
+                </select>
+                <span>needs</span>
+                <input type="number" min={1} value={adding.needs} onChange={(e) => setAdding({ ...adding, needs: num(e.target.value) })} className="w-14" />
+              </>
+            ) : (
+              <select value={adding.collection} onChange={(e) => setAdding({ ...adding, collection: e.target.value })}>
+                {Object.entries(RULE_COLLECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            )}
+            <input type="text" value={adding.label} onChange={(e) => setAdding({ ...adding, label: e.target.value })} placeholder="label, e.g. all backgrounds" maxLength={60} />
+            <input type="text" value={adding.description} onChange={(e) => setAdding({ ...adding, description: e.target.value })} placeholder="description for the website" className="min-w-[16rem] flex-1" maxLength={300} />
+            <input type="number" min={0} value={adding.points} onChange={(e) => setAdding({ ...adding, points: num(e.target.value) })} className="w-20" />
+            <select value={adding.group} onChange={(e) => setAdding({ ...adding, group: e.target.value as MeritRule["group"] })}>
+              {RULE_GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
+            </select>
+            <button type="button" onClick={addRule} disabled={!adding.label.trim() || !adding.description.trim()} className="monke-button">add</button>
+          </div>
+        </details>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={runPreview} disabled={!!busy || !edits.length || !data.canPublish} className="monke-button monke-button-active">
+            {busy === "preview" ? "previewing…" : "preview"}
+          </button>
+          <button onClick={() => { setDraft(live); setPreview(null); setMsg(null); }} disabled={!!busy || !edits.length} className="monke-button">
+            undo edits
+          </button>
+          {!data.canPublish && <span className="text-xxs text-gray-500">Set MERITS_BACK_URL and MERITS_UPDATE_SECRET to preview and publish.</span>}
+        </div>
+        {msg && <div className="mt-3"><Note tone={msg.tone}>{msg.text}</Note></div>}
+      </Panel>
+
+      {previewed && (
+        <Panel title={`preview: version ${table.version} → ${table.version + 1}`} className="mt-6">
+          <Note tone="info">{previewed.changes.length ? describeChanges(live, draft).join(" · ") : "No changes."}</Note>
+          <div className="control-stats cols-4 mt-3">
+            <Stat label="go up" value={n(previewed.scores.up)} tone={previewed.scores.up ? "ok" : undefined} />
+            <Stat label="go down" value={n(previewed.scores.down)} tone={previewed.scores.down ? "bad" : undefined} />
+            <Stat label="unchanged" value={n(previewed.scores.same)} detail={`of ${n(previewed.holders)} holders`} />
+            <Stat label="all merits" value={n(previewed.total.after)} detail={`was ${n(previewed.total.before)}`} />
+          </div>
+          {previewed.byRule.some((r) => r.before.points !== r.after.points || r.before.holders !== r.after.holders) && (
+            <p className="mt-3 text-xxs leading-relaxed text-gray-300">
+              {previewed.byRule
+                .filter((r) => r.before.points !== r.after.points || r.before.holders !== r.after.holders)
+                .map((r) => `${r.label}: ${n(r.after.holders)} holders, ${n(r.before.points)} → ${n(r.after.points)} merits`)
+                .join(" · ")}
+            </p>
+          )}
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            {[
+              { heading: "biggest moves", rows: previewed.biggest },
+              { heading: "top 10 after", rows: previewed.top },
+            ].map(({ heading, rows }) => (
+              <div key={heading}>
+                <div className="mb-1 text-xxs lowercase text-gray-400">{heading}</div>
+                {rows.length === 0 ? (
+                  <p className="text-xxs text-gray-500">nobody moves</p>
+                ) : (
+                  <table className="w-full table-fixed border-collapse text-left text-xxs">
+                    <tbody>
+                      {rows.map((m, i) => (
+                        <tr key={i} className="border-t border-gray-700">
+                          <td className="truncate py-1 pr-2" title={m.name ?? undefined}>{m.name ?? "unknown"}</td>
+                          <td className="w-28 whitespace-nowrap py-1 pr-2 text-right">{n(m.from)} → {n(m.to)}</td>
+                          <td className={`w-24 whitespace-nowrap py-1 text-right ${m.rankTo < m.rankFrom ? "text-monke-green" : m.rankTo > m.rankFrom ? "text-red-400" : "text-gray-500"}`}>
+                            #{n(m.rankFrom)} → #{n(m.rankTo)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="why (kept in the history)" maxLength={300} className="min-w-[16rem] flex-1" />
+            <button onClick={publish} disabled={!!busy || !previewed.changes.length} className="monke-button monke-button-active">
+              {busy === "publish" ? "publishing…" : `publish version ${table.version + 1}`}
+            </button>
+          </div>
+        </Panel>
+      )}
+
+      <details className="mt-6 text-xxs">
+        <summary className="cursor-pointer text-gray-400">history ({versions.length} version{versions.length > 1 ? "s" : ""})</summary>
+        <table className="mt-2 w-full border-collapse text-left">
+          <tbody>
+            {versions.map((v) => {
+              const prev = versions.find((x) => x.version === v.version - 1);
+              const changes = prev ? describeChanges(copyRules(prev.rules), copyRules(v.rules)) : [];
+              return (
+                <tr key={v.version} className="border-t border-gray-700 align-top">
+                  <td className="w-12 py-1 pr-2 font-bold">v{v.version}</td>
+                  <td className="w-40 py-1 pr-2 text-gray-400">{v.updatedAt ? when(v.updatedAt) : ""}{v.updatedBy ? ` · ${v.updatedBy}` : ""}</td>
+                  <td className="py-1 pr-2">
+                    {changes.length ? changes.join(" · ") : v.version === 1 ? "the points in use before the table" : prev ? "no changes" : ""}
+                    {v.note ? <span className="text-gray-400"> · “{v.note}”</span> : null}
+                  </td>
+                  <td className="w-32 whitespace-nowrap py-1 text-right">
+                    {v.version !== table.version && (
+                      <button type="button" onClick={() => { setDraft(copyRules(v.rules).map((r) => ({ ...r }))); setPreview(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="text-gray-400 underline">
+                        load into editor
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </details>
     </div>
   );
 }
