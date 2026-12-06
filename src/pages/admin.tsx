@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Sora } from "next/font/google";
 import { useRouter } from "next/router";
 import { signIn, signOut, useSession } from "next-auth/react";
-import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_BASE, COMMON_ERRORS, ENDPOINTS, Endpoint, MONKE_SHAPE, RATE_HEADERS, USER_SHAPE } from "../../utils/apiDocs";
 import {
   MonkeSignalAdminPanel,
@@ -14,6 +14,7 @@ import { CommunityApprovals } from "../components/admin/CommunityApprovals";
 import { StrategyGrowth } from "../components/admin/StrategyGrowth";
 import { CrmAudiences, CrmInbox } from "../components/admin/CrmPanels";
 import { listedTraitValue } from "../../utils/traits";
+import { JobPill, JobProgress, JOB_NAMES, startError, type RunningJob } from "../components/admin/MeritsJob";
 
 // Saga Monkes control panel. Same shell as MonkeSignal: pixel wordmark, Sora text.
 const sora = Sora({ subsets: ["latin"], weight: ["400", "600"], variable: "--font-sora" });
@@ -145,6 +146,7 @@ export default function Admin() {
           </Link>
           {session && (
             <div className="control-header-actions">
+              <JobPill />
               <span className="hidden sm:inline">{session.user?.name}</span>
               <button type="button" onClick={() => signOut({ callbackUrl: "/admin" })} className="header-button">
                 sign out
@@ -1256,16 +1258,7 @@ function AlertSettingsCard({ data, reload }: { data: OverviewData; reload: () =>
 
 // ---- MonkeMerits updates ---------------------------------------------------
 interface MeritsStatus {
-  running: {
-    job: string;
-    startedAt: string;
-    progress?: {
-      step?: string;
-      lookups?: { done: number; total: number } | null;
-      snapshot?: { phase: "mints" | "owners"; found?: number; done?: number; total?: number };
-      at?: string;
-    };
-  } | null;
+  running: RunningJob | null;
   last: { job: string; startedAt: string; finishedAt: string; ok: boolean; failed: string[]; error: string | null } | null;
   scoresUpdatedAt: string | null;
   totals: { records: number; holders: number; discordLinked: number; discordVerified: number; topScore: number; topUser: string | null; seekers: number; seekersLinked: number };
@@ -1274,19 +1267,8 @@ interface MeritsStatus {
   canRun: boolean;
 }
 
-const JOB_NAMES: Record<string, string> = { all: "full update", leaderboard: "score recalculation", "full-check": "full check", "seeker-snapshot": "seeker snapshot" };
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-// "seekers: 12,300 of 156,000 asked" for a running update
-function progressText(p?: NonNullable<MeritsStatus["running"]>["progress"]): string | null {
-  if (!p?.step) return null;
-  const s = p.snapshot;
-  if (p.step === "seekerSnapshot" && s) {
-    return s.phase === "mints" ? `seeker snapshot: ${(s.found ?? 0).toLocaleString()} seekers found so far` : `seeker snapshot: wallets for ${(s.done ?? 0).toLocaleString()} of ${(s.total ?? 0).toLocaleString()}`;
-  }
-  const l = p.lookups;
-  return l && l.total ? `${p.step}: ${l.done.toLocaleString()} of ${l.total.toLocaleString()} asked (${Math.floor((l.done / l.total) * 100)}%)` : p.step;
-}
 const minutes = (a: string, b: string) => `${Math.max(1, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60_000))} min`;
 
 function MeritsUpdatesPanel({ title }: { title: string }) {
@@ -1294,17 +1276,28 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [reachable, setReachable] = useState(true);
+  const seen = useRef(false);
 
+  // Once the page has shown a status, a failed reload only marks it
+  // unreachable (the server may be down) rather than replacing the page
   const load = useCallback(() => {
-    api<MeritsStatus>("/api/admin/merits").then(setStatus).catch((e) => setError(e.message));
+    api<MeritsStatus>("/api/admin/merits")
+      .then((s) => {
+        seen.current = true;
+        setReachable(true);
+        setStatus(s);
+      })
+      .catch((e) => (seen.current ? setReachable(false) : setError(e.message)));
   }, []);
   useEffect(load, [load]);
   // Follow a running update
+  const isRunning = !!status?.running;
   useEffect(() => {
-    if (!status?.running) return;
-    const t = setInterval(load, 15_000);
+    if (!isRunning) return;
+    const t = setInterval(load, 10_000);
     return () => clearInterval(t);
-  }, [status?.running, load]);
+  }, [isRunning, load]);
 
   const run = async (job: "all" | "leaderboard" | "full-check" | "seeker-snapshot") => {
     const what = {
@@ -1317,11 +1310,14 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
     setBusy(true);
     setMsg(null);
     try {
-      await api("/api/admin/merits", { method: "POST", body: JSON.stringify({ job }) });
+      const r = await fetch("/api/admin/merits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job }) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(startError(r.status, body.error ?? `Request failed (${r.status})`));
       setMsg({ tone: "ok", text: `${JOB_NAMES[job]} started.` });
       setTimeout(load, 2000);
     } catch (e: any) {
-      setMsg({ tone: "bad", text: e.message });
+      setMsg({ tone: "bad", text: e.message === "Failed to fetch" ? startError(504, e.message) : e.message });
+      load();
     } finally {
       setBusy(false);
     }
@@ -1343,7 +1339,7 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
             label="now"
             value={running ? "updating" : "idle"}
             tone={running ? "warn" : undefined}
-            detail={running ? `${JOB_NAMES[running.job] ?? running.job}, started ${ago(running.startedAt)}${progressText(running.progress) ? ` · ${progressText(running.progress)}` : ""}` : undefined}
+            detail={running ? `${JOB_NAMES[running.job] ?? running.job}, started ${ago(running.startedAt)}` : undefined}
           />
           <Stat
             label="last run"
@@ -1363,6 +1359,12 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
           <Stat label="discord linked" value={totals.discordLinked.toLocaleString()} detail="can use /merits" />
           <Stat label="links verified" value={totals.discordVerified.toLocaleString()} detail="linked since the login fix" />
         </div>
+        {running && <JobProgress running={running} reachable={reachable} />}
+        {!running && !reachable && (
+          <div className="mt-3">
+            <Note tone="warn">Can&apos;t reach the status right now: the server or its database may be down. Check Coolify.</Note>
+          </div>
+        )}
         {last && !last.ok && (
           <div className="mt-3">
             <Note tone="bad">
