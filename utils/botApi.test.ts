@@ -98,9 +98,11 @@ function deps(overrides: Partial<BotDeps> = {}): BotDeps {
     loadBounceWeekly: async () => ({
       state: "live",
       report: {
+        // Oldest-first, matching Bounce's stored report order.
         weeks: [
-          { weekStart: "2026-12-01", partial: true, activeWalletPlayers: 9, returningWalletPlayers: 1, buyers: 1 },
+          { weekStart: "2026-06-08", partial: false, activeWalletPlayers: null, returningWalletPlayers: null, buyers: null },
           { weekStart: "2026-11-24", partial: false, activeWalletPlayers: 40, returningWalletPlayers: 12, buyers: 8 },
+          { weekStart: "2026-12-01", partial: true, activeWalletPlayers: 9, returningWalletPlayers: 1, buyers: 1 },
         ],
       },
     }),
@@ -220,12 +222,57 @@ test("approvals summary has no applicant details", async () => {
   assert.deepEqual(Object.keys(result.body).sort(), ["asOf", "byState", "controlUrl", "oldestAgeMs", "waiting"]);
 });
 
-test("bounce uses the last complete week", async () => {
+test("bounce uses the latest complete week (oldest-first list)", async () => {
   const result = await handleBotRequest(req({ path: "summary/bounce" }), deps());
   assert.equal(result.status, 200);
   assert.equal(result.body.weekStart, "2026-11-24");
   assert.equal(result.body.players, 40);
+  assert.equal(result.body.returning, 12);
   assert.equal(result.body.buyers, 8);
+});
+
+test("bounce shows not recorded when a complete week has null players", async () => {
+  const result = await handleBotRequest(
+    req({ path: "summary/bounce" }),
+    deps({
+      loadBounceWeekly: async () => ({
+        state: "live",
+        report: {
+          weeks: [
+            {
+              weekStart: "2026-06-08",
+              partial: false,
+              activeWalletPlayers: null,
+              returningWalletPlayers: null,
+              buyers: null,
+            },
+            { weekStart: "2026-06-15", partial: true, activeWalletPlayers: 2, returningWalletPlayers: 1, buyers: 0 },
+          ],
+        },
+      }),
+    }),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(result.body.weekStart, "2026-06-08");
+  assert.equal(result.body.players, "not recorded");
+  assert.equal(result.body.returning, "not recorded");
+  assert.equal(result.body.buyers, "not recorded");
+});
+
+test("approvals 403 says the operator is not a MonkeVision reviewer", async () => {
+  let seenOperator = "";
+  const result = await handleBotRequest(
+    req({ path: "summary/approvals" }),
+    deps({
+      communityApplications: async (_state, operatorId) => {
+        seenOperator = operatorId;
+        return { ok: false, status: 403, body: { error: "forbidden" } };
+      },
+    }),
+  );
+  assert.equal(seenOperator, OPS[0]);
+  assert.equal(result.status, 403);
+  assert.equal(result.body.error, "you're not set up as a reviewer in MonkeVision");
 });
 
 test("signal summary uses status + poll jobs (no guessed fields)", async () => {
@@ -301,5 +348,5 @@ test("credits spend comes from status.usage; caps from settings", async () => {
   assert.equal(result.body.dayCapMicroUsd, 5_000_000);
   assert.equal(result.body.monthCapMicroUsd, 50_000_000);
   assert.equal(result.body.runCapMicroUsd, 1_000_000);
-  assert.equal(result.body.reservedMicroUsd, null);
+  assert.equal("reservedMicroUsd" in result.body, false);
 });

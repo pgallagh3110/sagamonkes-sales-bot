@@ -53,7 +53,8 @@ async function communityApplications(state: string, operatorId: string) {
     segments: ["applications"],
     query: { state, limit: "50" },
     body: null,
-    actorId: `discord:${operatorId}`,
+    // MonkeVision COMMUNITY_REVIEWERS matches the bare Discord id.
+    actorId: operatorId,
     baseUrl: process.env.MONKEVISION_BASE_URL ?? "",
     token: process.env.MONKEVISION_COMMUNITY_REVIEW_KEY ?? "",
   });
