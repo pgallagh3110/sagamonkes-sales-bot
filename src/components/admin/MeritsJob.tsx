@@ -18,14 +18,14 @@ export const JOB_NAMES: Record<string, string> = { all: "full update", leaderboa
 
 // The steps each job goes through, in order, as merits-back names them
 const STEPS: Record<string, string[]> = {
-  all: ["monkes", "squatchs", "genesis", "datcats", "listed", "discord", "preorders", "seekers", "syncs", "scores"],
-  "full-check": ["monkes", "squatchs", "genesis", "datcats", "listed", "discord", "preorders", "seekers", "syncs", "scores"],
+  all: ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "preorders", "seekers", "syncs", "scores"],
+  "full-check": ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "preorders", "seekers", "syncs", "scores"],
   "seeker-snapshot": ["preorders", "seekerSnapshot", "seekers", "scores"],
   leaderboard: ["scores"],
 };
 const STEP_NAMES: Record<string, string> = {
   monkes: "saga monkes", squatchs: "solsquatch", genesis: "genesis tokens", datcats: "datcats", listed: "listings", discord: "discord roles",
-  preorders: "pre-orders", seekerSnapshot: "reading the chain", seekers: "seeker wallets", syncs: "wallet syncs", cleanup: "tidy up", scores: "scores",
+  preorders: "pre-orders", control: "listed or not", seekerSnapshot: "reading the chain", seekers: "seeker wallets", syncs: "wallet syncs", cleanup: "tidy up", scores: "scores",
 };
 // About how many activated Seekers there are, for the snapshot's first phase
 // (the chain doesn't say until it has all been read); 121,927 on 5 Dec 2026
@@ -48,6 +48,7 @@ function measure(p: RunningJob["progress"]): { done: number; total: number; text
     return { done: s.done ?? 0, total: s.total ?? 0, text: `wallets for ${n(s.done ?? 0)} of ${n(s.total ?? 0)} seekers` };
   }
   const l = p.lookups;
+  if (p.step === "control" && l && l.total) return { done: l.done, total: l.total, text: `${n(l.done)} of ${n(l.total)} listed monkes traced to who listed them` };
   if (l && l.total) return { done: l.done, total: l.total, text: `${n(l.done)} of ${n(l.total)} wallets asked on matrica` };
   return null;
 }
