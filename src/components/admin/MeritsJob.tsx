@@ -18,14 +18,14 @@ export const JOB_NAMES: Record<string, string> = { all: "full update", leaderboa
 
 // The steps each job goes through, in order, as merits-back names them
 const STEPS: Record<string, string[]> = {
-  all: ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "preorders", "seekers", "syncs", "scores"],
-  "full-check": ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "preorders", "seekers", "syncs", "scores"],
-  "seeker-snapshot": ["preorders", "seekerSnapshot", "seekers", "scores"],
+  all: ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "seekers", "syncs", "scores"],
+  "full-check": ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "seekers", "syncs", "scores"],
+  "seeker-snapshot": ["seekerSnapshot", "seekers", "scores"],
   leaderboard: ["scores"],
 };
 const STEP_NAMES: Record<string, string> = {
   monkes: "saga monkes", squatchs: "solsquatch", genesis: "genesis tokens", datcats: "datcats", listed: "listings", discord: "discord roles",
-  preorders: "pre-orders", control: "listed or not", seekerSnapshot: "reading the chain", seekers: "seeker wallets", syncs: "wallet syncs", cleanup: "tidy up", scores: "scores",
+  control: "listed or not", seekerSnapshot: "reading the chain", seekers: "seeker wallets", syncs: "wallet syncs", cleanup: "tidy up", scores: "scores",
 };
 // About how many activated Seekers there are, for the snapshot's first phase
 // (the chain doesn't say until it has all been read); 121,927 on 5 Dec 2026
@@ -62,7 +62,8 @@ export function JobProgress({ running, reachable = true }: { running: RunningJob
   }, []);
 
   const steps = STEPS[running.job] ?? [];
-  const step = running.progress?.step;
+  // "preorders" is a quick tidy-up at the start of the Seeker work: show it as that
+  const step = running.progress?.step === "preorders" ? "seekers" : running.progress?.step;
   const at = steps.indexOf(step ?? "");
   const m = measure(running.progress);
 
@@ -139,7 +140,7 @@ export function JobPill() {
   }, []);
   if (!running) return null;
   const m = measure(running.progress);
-  const step = running.progress?.step;
+  const step = running.progress?.step === "preorders" ? "seekers" : running.progress?.step;
   return (
     <Link href="/admin?tab=updates" className="job-pill" title="see the update">
       <span className="job-progress__pulse" aria-hidden />
