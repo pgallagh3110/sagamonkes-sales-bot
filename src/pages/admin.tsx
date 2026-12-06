@@ -1439,12 +1439,10 @@ interface PointsPreview {
 // Kept in step with monkemerits-back update/rules.js (it refuses anything else)
 const RULE_TRAITS = ["Head", "Fur", "Clothing", "Mouth", "Eyes", "Wave", "Background"];
 const RULE_COLLECTIONS: Record<string, string> = {
-  genesis: "saga genesis token",
+  genesis: "saga genesis (activated saga)",
   squatchs: "solsquatch",
   datcats: "datcat",
   seeker_phones: "seeker genesis (activated seeker)",
-  seeker_preorders: "seeker pre-order token (being phased out)",
-  seekers: "seeker genesis or pre-order",
 };
 const RULE_GROUPS: MeritRule["group"][] = ["holder", "trifecta", "general"];
 
