@@ -99,8 +99,8 @@ async function reviewApi<T>(path: string, init?: RequestInit): Promise<T> {
 
 function Box({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="border-2 border-white bg-monke-bg p-4">
-      <h3 className="mb-4 text-xs font-bold lowercase">{title}</h3>
+    <section className="control-panel">
+      <h3 className="control-panel__title">{title}</h3>
       {children}
     </section>
   );
