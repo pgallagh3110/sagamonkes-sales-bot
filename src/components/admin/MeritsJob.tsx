@@ -18,14 +18,14 @@ export const JOB_NAMES: Record<string, string> = { all: "full update", leaderboa
 
 // The steps each job goes through, in order, as merits-back names them
 const STEPS: Record<string, string[]> = {
-  all: ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "seekers", "bounce", "syncs", "scores"],
-  "full-check": ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "seekers", "bounce", "syncs", "scores"],
+  all: ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "seekers", "bounce", "signal", "syncs", "scores"],
+  "full-check": ["control", "monkes", "squatchs", "genesis", "datcats", "listed", "discord", "seekers", "bounce", "signal", "syncs", "scores"],
   "seeker-snapshot": ["seekerSnapshot", "seekers", "scores"],
   leaderboard: ["scores"],
 };
 const STEP_NAMES: Record<string, string> = {
   monkes: "saga monkes", squatchs: "solsquatch", genesis: "genesis tokens", datcats: "datcats", listed: "listings", discord: "discord roles",
-  control: "listed or not", seekerSnapshot: "reading the chain", seekers: "seeker wallets", bounce: "bounce merits", syncs: "wallet syncs", cleanup: "tidy up", scores: "scores",
+  control: "listed or not", seekerSnapshot: "reading the chain", seekers: "seeker wallets", bounce: "bounce merits", signal: "signal (x posts)", syncs: "wallet syncs", cleanup: "tidy up", scores: "scores",
 };
 // About how many activated Seekers there are, for the snapshot's first phase
 // (the chain doesn't say until it has all been read); 121,927 on 5 Dec 2026
