@@ -249,39 +249,61 @@ function CompactInboxRows({
   onChange?: (key: string, patch: { status?: string; assignee?: string; snoozeDays?: number }) => void;
 }) {
   return (
-    <div className="space-y-1.5 p-1.5">
-      {items.map((item) => (
-        <article key={item.key} className="grid gap-2 border border-white/15 p-2 text-xxs lg:grid-cols-[1fr_1.1fr_1.4fr_0.7fr_auto] lg:items-center">
-          <div>
-            <p className="font-medium text-gray-200">{INBOX_TYPE_LABEL[item.type]}</p>
-            <p className="truncate text-gray-500" title={item.what}>{item.what}</p>
-          </div>
-          <p className="truncate text-gray-300" title={item.who}>{inboxWho(item)}</p>
-          <p className="truncate text-gray-200" title={item.action}>{item.action}</p>
-          <div className="text-gray-500">
-            <p title={item.openedAt}>opened {formatWhen(item.openedAt)}</p>
-            {item.snoozeUntil && <p title={item.snoozeUntil}>snoozed → {formatWhen(item.snoozeUntil)}</p>}
-            {item.closedAt && <p title={item.closedAt}>closed {formatWhen(item.closedAt)}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
-            {item.link ? <a className="underline" href={item.link} target="_blank" rel="noreferrer">open</a> : <span className="text-gray-500">no link</span>}
-            <input
-              className="w-24 border border-white/20 bg-transparent px-1.5 py-0.5 text-white"
-              defaultValue={item.assignee}
-              onBlur={(event) => onChange?.(item.key, { assignee: event.target.value })}
-              placeholder="assignee"
-            />
-            {onChange && (
-              <>
-                <button type="button" className="monke-button" onClick={() => onChange(item.key, { status: "done" })}>done</button>
-                <button type="button" className="monke-button" onClick={() => onChange(item.key, { status: "skipped" })}>skip</button>
-                <button type="button" className="monke-button" onClick={() => onChange(item.key, { snoozeDays: 7 })}>snooze</button>
-              </>
-            )}
-          </div>
-        </article>
-      ))}
-    </div>
+    <ControlScroll>
+      <table className="min-w-[860px]">
+        <thead>
+          <tr>
+            <th>to do</th>
+            <th>who</th>
+            <th>action</th>
+            <th>opened</th>
+            <th>assignee</th>
+            <th className="text-right">mark</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.key}>
+              <td className="max-w-[16rem]">
+                <p className="font-medium text-gray-200">{INBOX_TYPE_LABEL[item.type]}</p>
+                <p className="truncate text-gray-500" title={item.what}>{item.what}</p>
+              </td>
+              <td className="max-w-[11rem] truncate text-gray-300" title={item.who}>{inboxWho(item)}</td>
+              <td className="whitespace-nowrap">
+                {item.link ? (
+                  <a className="underline" href={item.link} target="_blank" rel="noreferrer">{item.action}</a>
+                ) : (
+                  <span>{item.action}</span>
+                )}
+              </td>
+              <td className="whitespace-nowrap text-gray-500">
+                <span title={item.openedAt}>{formatWhen(item.openedAt)}</span>
+                {item.snoozeUntil && <span className="block" title={item.snoozeUntil}>snoozed → {formatWhen(item.snoozeUntil)}</span>}
+                {item.closedAt && <span className="block" title={item.closedAt}>closed {formatWhen(item.closedAt)}</span>}
+              </td>
+              <td>
+                <input
+                  className="w-24"
+                  defaultValue={item.assignee}
+                  onBlur={(event) => onChange?.(item.key, { assignee: event.target.value })}
+                  placeholder="nobody"
+                  aria-label="assignee"
+                />
+              </td>
+              <td className="whitespace-nowrap text-right">
+                {onChange && (
+                  <span className="inline-flex gap-1">
+                    <button type="button" className="control-row-action" onClick={() => onChange(item.key, { status: "done" })}>done</button>
+                    <button type="button" className="control-row-action" onClick={() => onChange(item.key, { status: "skipped" })}>skip</button>
+                    <button type="button" className="control-row-action" onClick={() => onChange(item.key, { snoozeDays: 7 })}>snooze 7d</button>
+                  </span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ControlScroll>
   );
 }
 
@@ -304,9 +326,7 @@ export function InboxBoard({
         <p className="text-xxs text-gray-400">Nothing in this tab.</p>
       ) : (
         <>
-          <ControlScroll tall className="control-scroll--bare">
-            <CompactInboxRows items={pager.slice} onChange={onChange} />
-          </ControlScroll>
+          <CompactInboxRows items={pager.slice} onChange={onChange} />
           <ControlPager
             page={pager.page}
             pageCount={pager.pageCount}
@@ -471,11 +491,11 @@ export function CrmAudiences() {
         </div>
       </div>
 
-      <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-2">
           <BounceBoard state={bounce.state} coverage={bounce.coverage} sessionsSince={bounce.sessionsSince ?? null} funnel={bounce.funnel} />
 
-          <details className="border-2 border-white bg-monke-bg p-3">
+          <details className="min-w-0 border-2 border-white bg-monke-bg p-3">
             <summary className="flex cursor-pointer items-center justify-between text-xxs">
               <span className="flex items-center gap-1.5 text-xs font-bold lowercase"><SourceIcon source="discord" />discord counting</span>
               <span className={savedMode ? "text-monke-green" : "text-amber-300"}>{savedMode ? "on" : "off"} · settings</span>

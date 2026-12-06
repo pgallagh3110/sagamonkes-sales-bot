@@ -7,6 +7,14 @@ export function formatWhen(iso?: string | null): string {
   if (Number.isNaN(at.getTime())) return "—";
   const ms = Date.now() - at.getTime();
   const sec = Math.round(ms / 1000);
+  if (sec < 0) {
+    // Still to come, e.g. a retry: "in 9m"
+    const ahead = -sec;
+    if (ahead < 60) return "in under 1m";
+    if (ahead < 3600) return `in ${Math.round(ahead / 60)}m`;
+    if (ahead < 86400) return `in ${Math.round(ahead / 3600)}h`;
+    return `in ${Math.round(ahead / 86400)}d`;
+  }
   if (sec < 60) return `${sec}s ago`;
   if (sec < 3600) return `${Math.round(sec / 60)}m ago`;
   if (sec < 86400) return `${Math.round(sec / 3600)}h ago`;

@@ -305,7 +305,7 @@ export function CommunityApprovals() {
               ) : visible.map((item) => (
                 <tr key={item.caseId} className={item.caseId === selected ? "bg-monke-card" : undefined}>
                   <td className="border-t border-gray-800 p-2">
-                    <button type="button" onClick={() => void openCase(item.caseId)} className="underline">
+                    <button type="button" onClick={() => void openCase(item.caseId)} className="control-textlink">
                       {new Date(item.submittedAt).toLocaleString()}
                     </button>
                   </td>
