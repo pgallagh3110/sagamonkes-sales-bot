@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ControlPager, ControlScroll, ControlTip, formatWhen, useClientPage } from "./ControlChrome";
+import { discoveryProblems, discoveryStreams, parseList, type DiscoveryTerms } from "./signalSearchTerms";
 
 const JOBS_PAGE = 15;
 
@@ -340,10 +341,16 @@ interface Settings {
     ai: false;
     meritAwards: false;
   };
+  discovery: DiscoveryTerms;
 }
 
 function SignalSettings() {
   const [settings, setSettings] = useState<Settings | null>(null);
+  // The search terms as typed (comma separated), checked as you go
+  const [terms, setTerms] = useState({ phrases: "", accounts: "" });
+  const showTerms = (d: DiscoveryTerms) => setTerms({ phrases: d.phrases.join(", "), accounts: d.accounts.map((a) => `@${a}`).join(", ") });
+  const discovery = { phrases: parseList(terms.phrases, "phrases"), accounts: parseList(terms.accounts, "accounts") };
+  const termProblems = discoveryProblems(discovery);
   const [reason, setReason] = useState("Update bounded MonkeSignal pilot settings");
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
@@ -351,12 +358,17 @@ function SignalSettings() {
       .then((result) => {
         if (!result?.settings) throw new Error(UNREACHABLE);
         setSettings(result.settings);
+        if (result.settings.discovery) showTerms(result.settings.discovery);
       })
       .catch((value) => setMessage(value.message));
   }, []);
 
   const save = async () => {
     if (!settings) return;
+    if (settings.discovery && termProblems.length) {
+      setMessage(`Not saved: ${termProblems.join("; ")}`);
+      return;
+    }
     try {
       const result = await signalApi<{ settings: Settings }>("settings", {
         method: "PUT",
@@ -370,10 +382,13 @@ function SignalSettings() {
           dailyBudgetMicroUsd: settings.dailyBudgetMicroUsd,
           runBudgetMicroUsd: settings.runBudgetMicroUsd,
           features: settings.features,
+          // Only sent once MonkeSignal knows about search terms
+          ...(settings.discovery ? { discovery } : {}),
           reason,
         }),
       });
       setSettings(result.settings);
+      if (result.settings.discovery) showTerms(result.settings.discovery);
       setMessage(
         result.settings.enabled
           ? "Settings saved."
@@ -450,6 +465,34 @@ function SignalSettings() {
         <p className="mt-3 text-xxs text-gray-500">Budgets are dollars — type 5 for $5. Pull history uses a one-run allowance and does not permanently raise these.</p>
         <button onClick={save} className="monke-button mt-4">save revision {settings.revision + 1}</button>
       </Box>
+      {settings.discovery && (
+        <Box title="search terms on x">
+          <p className="mb-3 text-xxs text-gray-400">
+            what monkesignal looks for. comma separated. a post is found if it says a phrase (any capitals; &quot;saga monkes&quot; also finds &quot;sagamonkes&quot;) or tags an account. the accounts&apos; own posts are left out. words that are too general on their own, like bounce or saga, are refused.
+          </p>
+          <div className="grid gap-4">
+            <label className="block text-xxs">
+              <span className="mb-2 block text-gray-400">phrases</span>
+              <textarea rows={2} value={terms.phrases} onChange={(e) => setTerms({ ...terms, phrases: e.target.value })} className="w-full" />
+            </label>
+            <label className="block text-xxs">
+              <span className="mb-2 block text-gray-400">accounts</span>
+              <input value={terms.accounts} onChange={(e) => setTerms({ ...terms, accounts: e.target.value })} className="w-full" />
+            </label>
+          </div>
+          {termProblems.length > 0 ? (
+            <ul className="mt-3 list-disc pl-5 text-xxs text-red-400">
+              {termProblems.map((p) => <li key={p}>{p}</li>)}
+            </ul>
+          ) : (
+            <div className="mt-3 space-y-1 text-xxs text-gray-500">
+              {discoveryStreams(discovery).map((st) => <p key={st.streamId} className="break-all"><span className="text-gray-400">search:</span> {st.query}</p>)}
+            </div>
+          )}
+          <p className="mt-3 text-xxs text-gray-500">saved with the settings above (same audited reason). new terms apply to posts found from then on.</p>
+          <button onClick={save} disabled={termProblems.length > 0} className="monke-button mt-4 disabled:opacity-40">save revision {settings.revision + 1}</button>
+        </Box>
+      )}
     </div>
   );
 }
