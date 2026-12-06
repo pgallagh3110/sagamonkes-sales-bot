@@ -1424,6 +1424,7 @@ interface MeritRule {
   trait?: string;
   needs?: number;
   collection?: string;
+  metric?: string;
 }
 interface RulesVersion { version: number; rules: MeritRule[]; updatedAt: string | null; updatedBy: string | null; note: string; replacedAt: string | null; replacedBy: string | null }
 interface PointsData { table: RulesVersion | null; history: RulesVersion[]; canPublish: boolean }
@@ -1442,6 +1443,12 @@ interface PointsPreview {
 
 // Kept in step with monkemerits-back update/rules.js (it refuses anything else)
 const RULE_TRAITS = ["Head", "Fur", "Clothing", "Mouth", "Eyes", "Wave", "Background"];
+// Signal merits: what MonkeSignal counts for a linked X account, and the most "needs" can be
+const SIGNAL_METRICS: Record<string, { text: string; max: number }> = {
+  posts30d: { text: "eligible x posts in 30 days", max: 100 },
+  originals30d: { text: "original x posts in 30 days", max: 100 },
+  activeWeeks: { text: "of the last 4 weeks with an x post", max: 4 },
+};
 const RULE_COLLECTIONS: Record<string, string> = {
   genesis: "saga genesis (activated saga)",
   squatchs: "solsquatch",
@@ -1460,6 +1467,7 @@ function ruleCounts(r: MeritRule): string {
     case "holds": return `holds a ${RULE_COLLECTIONS[r.collection ?? ""] ?? r.collection}`;
     case "trifecta": return "unlisted monke + solsquatch + datcat";
     case "discord_role": return "discord holder role";
+    case "signal": return SIGNAL_METRICS[r.metric ?? ""]?.text ?? `signal: ${r.metric}`;
     default: return r.kind;
   }
 }
@@ -1499,8 +1507,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"preview" | "publish" | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "warn"; text: string } | null>(null);
-  const [adding, setAdding] = useState<{ kind: "trait_set" | "holds"; trait: string; needs: number; collection: string; label: string; description: string; points: number; group: string }>({
-    kind: "trait_set", trait: "Background", needs: 1, collection: "seeker_phones", label: "", description: "", points: 50, group: "collector",
+  const [adding, setAdding] = useState<{ kind: "trait_set" | "holds" | "signal"; metric: string; trait: string; needs: number; collection: string; label: string; description: string; points: number; group: string }>({
+    kind: "trait_set", metric: "posts30d", trait: "Background", needs: 1, collection: "seeker_phones", label: "", description: "", points: 50, group: "collector",
   });
 
   const load = useCallback(() => {
@@ -1574,13 +1582,13 @@ function MeritsPointsPanel({ title }: { title: string }) {
 
   const addRule = () => {
     const a = adding;
-    const base = a.kind === "trait_set" ? `${a.trait.toLowerCase()}_set` : `holds_${a.collection}`;
+    const base = a.kind === "trait_set" ? `${a.trait.toLowerCase()}_set` : a.kind === "signal" ? `signal_${a.metric.toLowerCase()}` : `holds_${a.collection}`;
     let id = base;
     for (let i = 2; draft.some((r) => r.id === id); i++) id = `${base}_${i}`;
     const rule: MeritRule = {
       id, kind: a.kind, group: a.group, label: a.label.trim(), description: a.description.trim(), points: a.points, enabled: true,
       order: Math.max(0, ...draft.map((r) => r.order)) + 1,
-      ...(a.kind === "trait_set" ? { trait: a.trait, needs: a.needs } : { collection: a.collection }),
+      ...(a.kind === "trait_set" ? { trait: a.trait, needs: a.needs } : a.kind === "signal" ? { metric: a.metric, needs: a.needs } : { collection: a.collection }),
     };
     setDraft((rules) => [...rules, rule]);
     setAdding({ ...a, label: "", description: "" });
@@ -1635,7 +1643,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
                     </td>
                     <td className="py-1 pr-2">
                       {ruleCounts(r)}
-                      {r.kind === "trait_set" && (
+                      {(r.kind === "trait_set" || r.kind === "signal") && (
                         <> (needs <input type="number" min={1} max={100} value={Number.isNaN(r.needs) ? "" : r.needs} onChange={(e) => set(r.id, { needs: num(e.target.value) })} className="w-14" />)</>
                       )}
                       {r.kind === "per_unlisted_monke" && " (points each)"}
@@ -1687,13 +1695,22 @@ function MeritsPointsPanel({ title }: { title: string }) {
         </table>
 
         <details className="mt-3 text-xxs">
-          <summary className="cursor-pointer text-gray-400">add a merit (trait set or holding a collection)</summary>
+          <summary className="cursor-pointer text-gray-400">add a merit (trait set, holding a collection, or signal activity)</summary>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <select value={adding.kind} onChange={(e) => setAdding({ ...adding, kind: e.target.value as "trait_set" | "holds" })}>
+            <select value={adding.kind} onChange={(e) => setAdding({ ...adding, kind: e.target.value as "trait_set" | "holds" | "signal", ...(e.target.value === "signal" ? { group: "signal" } : {}) })}>
               <option value="trait_set">every value of a trait</option>
               <option value="holds">holds a collection</option>
+              <option value="signal">signal activity on x</option>
             </select>
-            {adding.kind === "trait_set" ? (
+            {adding.kind === "signal" ? (
+              <>
+                <span>needs</span>
+                <input type="number" min={1} max={SIGNAL_METRICS[adding.metric]?.max ?? 100} value={adding.needs} onChange={(e) => setAdding({ ...adding, needs: num(e.target.value) })} className="w-14" />
+                <select value={adding.metric} onChange={(e) => setAdding({ ...adding, metric: e.target.value })}>
+                  {Object.entries(SIGNAL_METRICS).map(([k, v]) => <option key={k} value={k}>{v.text}</option>)}
+                </select>
+              </>
+            ) : adding.kind === "trait_set" ? (
               <>
                 <select value={adding.trait} onChange={(e) => setAdding({ ...adding, trait: e.target.value })}>
                   {RULE_TRAITS.map((t) => <option key={t} value={t}>{t.toLowerCase()}</option>)}
