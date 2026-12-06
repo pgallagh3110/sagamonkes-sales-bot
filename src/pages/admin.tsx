@@ -1720,7 +1720,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
               <option value="trait_set">every value of a trait</option>
               <option value="holds">holds a collection</option>
               <option value="signal">signal activity on x</option>
-              <option value="bounce_play">playing monke bounce</option>
+              <option value="bounce_play">playing bounce</option>
             </select>
             {adding.kind === "signal" || adding.kind === "bounce_play" ? (
               <>
