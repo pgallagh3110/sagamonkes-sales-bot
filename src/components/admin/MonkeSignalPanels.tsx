@@ -485,7 +485,7 @@ function SignalSettings() {
       <Message tone="warn">Provider monitors, AI, and MonkeMerits awards are locked off.</Message>
       {message && <Message tone={message.includes("saved") ? "ok" : "bad"}>{message}</Message>}
       <Box title="bounded settings">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {numberField("pollMinutes", "poll minutes")}
           {numberField("maxPagesPerStreamRun", "max pages / stream / run")}
           {numberField("maxProfilesPerDay", "max profiles / day")}
@@ -493,7 +493,7 @@ function SignalSettings() {
           {dollarField("monthlyBudgetMicroUsd", "monthly budget (USD)")}
           {dollarField("dailyBudgetMicroUsd", "daily budget (USD)")}
           {dollarField("runBudgetMicroUsd", "per-run budget (USD)")}
-          <label className="block text-xxs">
+          <label className="block text-xxs sm:col-span-2 lg:col-span-1">
             <span className="mb-2 block text-gray-400">audited reason</span>
             <input value={reason} onChange={(event) => setReason(event.target.value)} className="w-full" />
           </label>
