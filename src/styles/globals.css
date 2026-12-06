@@ -293,9 +293,11 @@ body:has(.control) {
 }
 
 .control-scroll {
+  /* Fallback until ControlScroll measures the room it has */
   max-height: min(380px, calc(100vh - var(--control-offset) - var(--control-footer) - 160px));
   overflow: auto;
-  overscroll-behavior: contain;
+  /* At the end of a table the page carries on scrolling */
+  overscroll-behavior: auto;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(0, 0, 0, 0.18);
 }
@@ -844,3 +846,10 @@ body:has(.control) {
   cursor: pointer;
 }
 .control button.control-textlink:hover { color: #00f0b5; }
+
+/* Short windows: the title and stats scroll away so tables get the room */
+@media (max-height: 819px) {
+  .control-pin {
+    position: static;
+  }
+}
