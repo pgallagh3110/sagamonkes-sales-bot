@@ -145,9 +145,9 @@ body:has(.control) {
 }
 
 .control {
-  --control-header: 68px;
-  --control-footer: 48px;
-  --control-offset: 68px;
+  --control-header: 52px;
+  --control-footer: 40px;
+  --control-offset: 52px;
   min-height: 100vh;
   background:
     radial-gradient(900px 420px at 70% -12%, rgba(0, 240, 181, 0.08), transparent 58%),
@@ -170,9 +170,14 @@ body:has(.control) {
 .control h1,
 .control h2,
 .control h3,
-.control button,
+.control .monke-button,
+.control .header-button,
 .control .wordmark-title {
   font-family: "Dogica Pixel", monospace;
+}
+
+.control button {
+  font-family: var(--font-sora), "Sora", sans-serif;
 }
 
 .control-header {
@@ -183,7 +188,7 @@ body:has(.control) {
   align-items: center;
   justify-content: space-between;
   min-height: var(--control-header);
-  padding: 10px 20px;
+  padding: 6px 20px;
   background: linear-gradient(rgba(10, 14, 13, 0.9), rgba(7, 10, 10, 0.84));
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(10px);
@@ -197,8 +202,8 @@ body:has(.control) {
 }
 
 .control .wordmark-logo {
-  width: 42px;
-  height: 42px;
+  width: 34px;
+  height: 34px;
   object-fit: contain;
   filter: drop-shadow(0 0 8px rgba(247, 251, 250, 0.18));
 }
@@ -224,8 +229,14 @@ body:has(.control) {
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.03);
   color: #dfe7e4;
-  font-size: 9px;
-  padding: 10px 12px;
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 9px 14px;
+}
+
+.control .monke-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .control .header-button:hover,
@@ -268,8 +279,8 @@ body:has(.control) {
   top: var(--control-offset);
   z-index: 25;
   margin: 0 -32px;
-  margin-bottom: 20px;
-  padding: 14px 32px 14px;
+  margin-bottom: 22px;
+  padding: 18px 32px 16px;
   background: linear-gradient(rgba(9, 13, 12, 0.97), rgba(9, 13, 12, 0.92));
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(12px);
@@ -278,7 +289,7 @@ body:has(.control) {
 .control-pin h2 {
   margin: 0;
   color: #f7fbfa;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.35;
   text-transform: lowercase;
@@ -414,18 +425,25 @@ body:has(.control) {
 }
 
 .control-tabs button {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.03);
-  color: #9e9e9e;
-  font-size: 9px;
-  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.02);
+  color: #aeb8b5;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 14px;
   cursor: pointer;
 }
 
+.control-tabs button:hover {
+  border-color: rgba(0, 240, 181, 0.5);
+  color: #f7fbfa;
+}
+
 .control-tabs button[aria-pressed="true"] {
-  color: #fff;
-  background: #252525;
-  box-shadow: inset 0 -2px #00ffb2;
+  border-color: rgba(0, 240, 181, 0.6);
+  background: rgba(0, 240, 181, 0.1);
+  color: #00f0b5;
+  box-shadow: none;
 }
 
 .control-folder,
@@ -438,33 +456,65 @@ body:has(.control) {
   border: 0;
   border-left: 2px solid transparent;
   background: transparent;
-  color: #aeb8b5;
-  font-size: 9px;
-  line-height: 1.45;
+  color: #c4cfcc;
+  font-size: 13px;
+  line-height: 1.3;
   text-align: left;
-  padding: 10px 10px;
+  padding: 7px 10px;
   cursor: pointer;
 }
 
-.control-folder { color: #8d8d8d; }
-.control-link { padding-left: 18px; }
+/* Section names: small capitals over their pages */
+.control-folder {
+  margin-top: 10px;
+  padding-top: 8px;
+  padding-bottom: 6px;
+  color: #7f908b;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 
-.control-folder.is-open,
+.control-folder__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #5f6e6a;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.control-folder__chevron {
+  display: inline-block;
+  transition: transform 120ms ease;
+}
+
+.control-folder.is-open .control-folder__chevron {
+  transform: rotate(90deg);
+}
+
+.control-link { padding-left: 14px; }
+
 .control-folder.is-current,
-.control-link:hover,
 .control-folder:hover {
+  color: #f7fbfa;
+}
+
+.control-link:hover {
   color: #fff;
-  background: #252525;
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .control-link.is-active {
-  color: #fff;
-  background: #252525;
-  border-left-color: #00ffb2;
+  color: #00f0b5;
+  background: rgba(0, 240, 181, 0.08);
+  border-left-color: #00f0b5;
+  font-weight: 600;
 }
 
 .control-links {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   padding: 0;
   list-style: none;
 }
@@ -521,7 +571,7 @@ body:has(.control) {
 }
 
 @media (max-width: 767px) {
-  .control { --control-offset: 116px; }
+  .control { --control-offset: 100px; }
   .control-content {
     margin-left: 0;
     padding: 48px 16px 88px;
@@ -668,7 +718,7 @@ body:has(.control) {
 .control-panel__title {
   margin: 0 0 14px;
   color: #f7fbfa;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.4;
   text-transform: lowercase;
@@ -682,14 +732,15 @@ body:has(.control) {
 
 .control-stat__label {
   color: #8fa19c;
-  font-family: "Dogica Pixel", monospace;
-  font-size: 9px;
-  text-transform: lowercase;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .control-stat__value {
-  margin-top: 8px;
-  font-size: 18px;
+  margin-top: 6px;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -707,12 +758,12 @@ body:has(.control) {
   padding: 10px 12px !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
   color: #8fa19c;
-  font-family: "Dogica Pixel", monospace;
-  font-size: 9px;
-  font-weight: 400 !important;
+  font-size: 11px;
+  font-weight: 600 !important;
+  letter-spacing: 0.06em;
   line-height: 1.4;
   text-align: left;
-  text-transform: lowercase;
+  text-transform: uppercase;
   vertical-align: bottom;
   white-space: nowrap;
 }
@@ -780,9 +831,10 @@ body:has(.control) {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.03);
   color: #c4cfcc;
-  font-size: 8px;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1;
-  padding: 7px 9px;
+  padding: 6px 10px;
   cursor: pointer;
 }
 

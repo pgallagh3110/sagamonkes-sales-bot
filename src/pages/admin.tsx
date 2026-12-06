@@ -354,7 +354,7 @@ function Dashboard() {
       </div>
 
       {dirty && (
-        <div className="fixed inset-x-0 bottom-12 z-50 border-t-2 border-white bg-monke-bg">
+        <div className="fixed inset-x-0 bottom-10 z-50 border-t border-monke-green/40 bg-monke-bg">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
             <span className="text-xxs text-amber-300">you have unsaved changes</span>
             <div className="flex gap-2">
@@ -420,7 +420,10 @@ function SideMenu({ tab, setTab, problems }: { tab: Tab; setTab: (t: Tab) => voi
               onClick={() => toggleSection(index)}
             >
               {section.title}
-              <span>{expanded ? "–" : "+"}</span>
+              <span className="control-folder__meta">
+                {!expanded && <span>{section.tabs.length}</span>}
+                <span className="control-folder__chevron" aria-hidden>›</span>
+              </span>
             </button>
             {expanded && (
               <ul className="control-links">
@@ -678,7 +681,7 @@ function TraitPings({
 // ---- Settings --------------------------------------------------------------
 function SettingsPanel({ settings, setSettings }: { settings: Settings; setSettings: (s: Settings) => void }) {
   return (
-    <div className="max-w-xl space-y-6">
+    <div className="grid max-w-5xl items-start gap-4 xl:grid-cols-2">
       <Panel title="listing cooldown">
         <p className="mb-3 text-xxs leading-relaxed text-gray-300">
           Don&apos;t post the same Monke&apos;s listing again within this many hours of its last posted listing (any seller, any price). 0 turns it off.
