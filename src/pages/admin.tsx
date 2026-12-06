@@ -1472,7 +1472,6 @@ const RULE_COLLECTIONS: Record<string, string> = {
   // Bounce characters and worlds owned now (Studio's custom Monkes are separate)
   bounce_characters: "bounce character",
   bounce_worlds: "bounce world",
-  bounce_shop: "bounce character or world",
   // Custom Monkes made in Bounce Studio ("Sprite Type: Custom")
   bounce_studio: "bounce studio monke",
 };
