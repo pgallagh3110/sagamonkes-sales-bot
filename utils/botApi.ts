@@ -185,7 +185,6 @@ export async function handleBotRequest(req: BotRequest, deps: BotDeps): Promise<
         dayCapMicroUsd: typeof caps.dailyBudgetMicroUsd === "number" ? caps.dailyBudgetMicroUsd : null,
         monthCapMicroUsd: typeof caps.monthlyBudgetMicroUsd === "number" ? caps.monthlyBudgetMicroUsd : null,
         runCapMicroUsd: typeof caps.runBudgetMicroUsd === "number" ? caps.runBudgetMicroUsd : null,
-        reservedMicroUsd: null,
       },
     };
   }
@@ -193,7 +192,16 @@ export async function handleBotRequest(req: BotRequest, deps: BotDeps): Promise<
   if (method === "GET" && path === "summary/approvals") {
     const pending = await deps.communityApplications("pending_review", operatorId);
     if (!pending.ok) {
-      return { status: pending.status >= 500 ? 502 : pending.status, body: { error: "Couldn't read community approvals" } };
+      if (pending.status === 403) {
+        return {
+          status: 403,
+          body: { error: "you're not set up as a reviewer in MonkeVision" },
+        };
+      }
+      return {
+        status: pending.status >= 500 ? 502 : pending.status,
+        body: { error: "Couldn't read community approvals" },
+      };
     }
     const items = Array.isArray(pending.body?.items)
       ? pending.body.items
@@ -243,17 +251,28 @@ export async function handleBotRequest(req: BotRequest, deps: BotDeps): Promise<
 
   if (method === "GET" && path === "summary/bounce") {
     const bounce = await deps.loadBounceWeekly();
+    // report.weeks is oldest-first; take the latest complete week.
     const weeks = bounce.report?.weeks ?? [];
-    const complete = weeks.find((week) => !week.partial) ?? null;
+    let complete: (typeof weeks)[number] | null = null;
+    for (let i = weeks.length - 1; i >= 0; i -= 1) {
+      if (!weeks[i]?.partial) {
+        complete = weeks[i] ?? null;
+        break;
+      }
+    }
+    const bounceMetric = (value: number | null | undefined): number | "not recorded" | null => {
+      if (!complete) return null;
+      return typeof value === "number" ? value : "not recorded";
+    };
     return {
       status: 200,
       body: {
         asOf: asOf(now),
         state: bounce.state,
         weekStart: complete?.weekStart ?? null,
-        players: complete?.activeWalletPlayers ?? null,
-        returning: complete?.returningWalletPlayers ?? null,
-        buyers: complete?.buyers ?? null,
+        players: bounceMetric(complete?.activeWalletPlayers),
+        returning: bounceMetric(complete?.returningWalletPlayers),
+        buyers: bounceMetric(complete?.buyers),
       },
     };
   }
