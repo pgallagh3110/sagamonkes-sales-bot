@@ -1447,6 +1447,9 @@ const RULE_COLLECTIONS: Record<string, string> = {
   squatchs: "solsquatch",
   datcats: "datcat",
   seeker_phones: "seeker genesis (activated seeker)",
+  bounce_merit_1: "bounce merit i nft",
+  bounce_merit_2: "bounce merit ii nft",
+  bounce_merit_3: "bounce merit iii nft",
 };
 
 function ruleCounts(r: MeritRule): string {
