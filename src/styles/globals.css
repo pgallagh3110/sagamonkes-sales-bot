@@ -293,9 +293,11 @@ body:has(.control) {
 }
 
 .control-scroll {
+  /* Fallback until ControlScroll measures the room it has */
   max-height: min(380px, calc(100vh - var(--control-offset) - var(--control-footer) - 160px));
   overflow: auto;
-  overscroll-behavior: contain;
+  /* At the end of a table the page carries on scrolling */
+  overscroll-behavior: auto;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(0, 0, 0, 0.18);
 }
@@ -382,6 +384,7 @@ body:has(.control) {
 }
 
 .control-stats > * {
+  min-width: 0;
   border: 0 !important;
   border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
   background: transparent !important;
@@ -533,7 +536,7 @@ body:has(.control) {
   .control-stats.cols-4,
   .control-stats.cols-6,
   .control-stats.cols-8 {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .control-stats > *:nth-child(2n) { border-right: 0 !important; }
 }
@@ -825,5 +828,28 @@ body:has(.control) {
 
   .control-scroll {
     max-height: 60vh;
+  }
+}
+
+/* A button that reads as a text link (e.g. a date that opens a case) */
+.control button.control-textlink {
+  font-family: var(--font-sora), "Sora", sans-serif;
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.control button.control-textlink:hover { color: #00f0b5; }
+
+/* Short windows: the title and stats scroll away so tables get the room */
+@media (max-height: 819px) {
+  .control-pin {
+    position: static;
   }
 }

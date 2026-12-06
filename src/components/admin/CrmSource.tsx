@@ -66,7 +66,7 @@ export function Hint({ text, children, align = "left", className = "" }: { text:
 /** Same panel as the rest of Monke Control: thin mint outline, pixel-font lowercase heading. */
 export function CrmPanel({ title, icon, right, children, className = "" }: { title?: string; icon?: Source; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`border-2 border-white bg-monke-bg p-3 ${className}`}>
+    <section className={`min-w-0 border-2 border-white bg-monke-bg p-3 ${className}`}>
       {(title || right) && (
         <div className="mb-2 flex items-center justify-between gap-3">
           {title && <h3 className="flex items-center gap-1.5 text-xs font-bold lowercase">{icon && <SourceIcon source={icon} />}{title}</h3>}

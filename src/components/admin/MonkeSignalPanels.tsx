@@ -264,6 +264,7 @@ function SignalActivity() {
       .catch((value) => setError(value.message));
   }, [status]);
   useEffect(load, [load]);
+  const activityPage = useClientPage(events, 15);
 
   const review = async (event: SignalEvent, nextStatus: "eligible" | "ineligible") => {
     const reason = window.prompt(`Record the reason for marking this ${nextStatus}:`);
@@ -299,24 +300,58 @@ function SignalActivity() {
         </div>
         {error && <Message tone="bad">{error}</Message>}
         {!error && events.length === 0 && <p className="text-xxs text-gray-400">No events in this stored queue.</p>}
-        <div className="space-y-2">
-          {events.map((event) => (
-            <article key={event._id} className="border border-gray-700 bg-monke-card p-3 text-xxs">
-              <div className="flex flex-wrap justify-between gap-2">
-                <strong>{event.category ?? "unclassified"}</strong>
-                <span className="text-gray-400">{event.eligibility}</span>
-              </div>
-              <p className="mt-2 break-all text-gray-300">{event.eventKey}</p>
-              <p className="mt-2 text-gray-500">{event.decisionReasons?.join(" · ") || "no reasons recorded"}</p>
-              {(event.eligibility === "pending_review" || event.eligibility === "pending") && (
-                <div className="mt-3 flex gap-2">
-                  {event.category && <button onClick={() => review(event, "eligible")} className="monke-button">approve</button>}
-                  <button onClick={() => review(event, "ineligible")} className="monke-button">exclude</button>
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
+        {events.length > 0 && (
+          <>
+            <ControlScroll>
+              <table className="min-w-[760px]">
+                <thead>
+                  <tr>
+                    <th>found</th>
+                    <th>type</th>
+                    <th>post</th>
+                    <th>why</th>
+                    <th>status</th>
+                    <th className="text-right">review</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activityPage.slice.map((event) => {
+                    const postId = /(\d{6,})$/.exec(event.eventKey)?.[1];
+                    const open = event.eligibility === "pending_review" || event.eligibility === "pending";
+                    return (
+                      <tr key={event._id}>
+                        <td className="whitespace-nowrap text-gray-400">{formatWhen(event.createdAt)}</td>
+                        <td className="whitespace-nowrap">{(event.category ?? "unclassified").replace(/_/g, " ")}</td>
+                        <td className="whitespace-nowrap">
+                          {postId ? (
+                            <a href={`https://x.com/i/status/${postId}`} target="_blank" rel="noreferrer" className="underline">
+                              …{postId.slice(-6)}
+                            </a>
+                          ) : (
+                            <span className="text-gray-500">{event.eventKey}</span>
+                          )}
+                        </td>
+                        <td className="text-gray-400">{event.decisionReasons?.join(" · ") || "none recorded"}</td>
+                        <td className="whitespace-nowrap text-gray-400">{event.eligibility.replace(/_/g, " ")}</td>
+                        <td className="whitespace-nowrap text-right">
+                          {open && (
+                            <span className="inline-flex gap-1">
+                              {event.category && (
+                                <button onClick={() => review(event, "eligible")} className="control-row-action">approve</button>
+                              )}
+                              <button onClick={() => review(event, "ineligible")} className="control-row-action control-row-action--danger">exclude</button>
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </ControlScroll>
+            <ControlPager {...activityPage} onPage={activityPage.setPage} />
+          </>
+        )}
       </Box>
     </div>
   );
@@ -518,10 +553,26 @@ interface Campaign {
   public: boolean;
 }
 
+const CAMPAIGN_FIELD_LABELS = {
+  name: "name",
+  slug: "slug (url name)",
+  startsAt: "starts",
+  endsAt: "ends",
+  hashtags: "hashtags",
+  keywords: "keywords",
+  domains: "web domains",
+  officialPostIds: "official post ids",
+  categories: "post types",
+  identityTypes: "monke types",
+  budgetUsd: "budget ($)",
+  reason: "reason (for the log)",
+} as const;
+
 function SignalCampaigns() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Campaign | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
     name: "",
     slug: "",
@@ -579,6 +630,7 @@ function SignalCampaigns() {
         body: JSON.stringify(request),
       });
       setEditing(null);
+      setFormOpen(false);
       setForm({ name: "", slug: "", description: "", objective: "saga", startsAt: "", endsAt: "", hashtags: "", keywords: "", domains: "", officialPostIds: "", categories: "", identityTypes: "original, playable, studio", budgetUsd: "0", reason: "" });
       load();
     } catch (value: any) {
@@ -589,6 +641,7 @@ function SignalCampaigns() {
   const edit = (campaign: Campaign) => {
     const localDate = (value: string) => new Date(value).toISOString().slice(0, 16);
     setEditing(campaign);
+    setFormOpen(true);
     setForm({
       name: campaign.name,
       slug: campaign.slug,
@@ -634,11 +687,12 @@ function SignalCampaigns() {
         Campaigns are recognition-only. Objective-specific rules keep Bounce and
         Studio reporting separate from Saga advocacy.
       </Message>
-      <Box title={editing ? `edit campaign · revision ${editing.revision}` : "create campaign"}>
-        <div className="grid gap-3 md:grid-cols-2">
+      {(formOpen || editing) && (
+      <Box title={editing ? `edit campaign · revision ${editing.revision}` : "new campaign"}>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {(["name", "slug", "startsAt", "endsAt", "hashtags", "keywords", "domains", "officialPostIds", "categories", "identityTypes", "budgetUsd", "reason"] as const).map((field) => (
             <label key={field} className="text-xxs text-gray-300">
-              <span className="mb-1 block">{field}</span>
+              <span className="mb-1 block">{CAMPAIGN_FIELD_LABELS[field]}</span>
               <input
                 type={field === "startsAt" || field === "endsAt" ? "datetime-local" : field === "budgetUsd" ? "number" : "text"}
                 value={form[field]}
@@ -655,18 +709,22 @@ function SignalCampaigns() {
               <option value="studio">Studio awareness</option>
             </select>
           </label>
-          <label className="text-xxs text-gray-300 md:col-span-2">
+          <label className="text-xxs text-gray-300 md:col-span-2 xl:col-span-3">
             <span className="mb-1 block">description</span>
-            <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="min-h-24 w-full border border-gray-600 bg-black p-2 text-white" />
+            <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className="min-h-16 w-full border border-gray-600 bg-black p-2 text-white" />
           </label>
         </div>
         <p className="mt-3 text-xxs text-gray-500">Lists are comma-separated. Campaign limits remain subordinate to global spending caps.</p>
         <div className="mt-3 flex gap-2">
           <button onClick={create} className="monke-button">{editing ? "save campaign" : "create draft"}</button>
-          {editing && <button onClick={() => setEditing(null)} className="monke-button">cancel edit</button>}
+          <button onClick={() => { setEditing(null); setFormOpen(false); }} className="monke-button">cancel</button>
         </div>
       </Box>
+      )}
       <Box title="campaigns">
+        {!formOpen && !editing && (
+          <button type="button" onClick={() => setFormOpen(true)} className="monke-button mb-3">new campaign</button>
+        )}
         {error && <Message tone="bad">{error}</Message>}
         {!error && campaigns.length === 0 && <p className="text-xxs text-gray-400">No campaigns created.</p>}
         <div className="space-y-2">
