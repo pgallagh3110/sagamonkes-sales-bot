@@ -1454,6 +1454,13 @@ const SIGNAL_METRICS: Record<string, { text: string; max: number }> = {
   originals30d: { text: "original x posts in 30 days", max: 100 },
   activeWeeks: { text: "of the last 4 weeks with an x post", max: 4 },
 };
+// Bounce gameplay merits: what the Bounce API counts per member (games of 30s or more)
+const PLAY_METRICS: Record<string, { text: string; max: number }> = {
+  games30d: { text: "bounce games in 30 days", max: 100 },
+  activeWeeks: { text: "of the last 4 weeks with a bounce game", max: 4 },
+};
+type AddKind = "trait_set" | "holds" | "signal" | "bounce_play";
+const METRICS_FOR: Record<string, Record<string, { text: string; max: number }>> = { signal: SIGNAL_METRICS, bounce_play: PLAY_METRICS };
 const RULE_COLLECTIONS: Record<string, string> = {
   genesis: "saga genesis (activated saga)",
   squatchs: "solsquatch",
@@ -1473,6 +1480,7 @@ function ruleCounts(r: MeritRule): string {
     case "trifecta": return "unlisted monke + solsquatch + datcat";
     case "discord_role": return "discord holder role";
     case "signal": return SIGNAL_METRICS[r.metric ?? ""]?.text ?? `signal: ${r.metric}`;
+    case "bounce_play": return PLAY_METRICS[r.metric ?? ""]?.text ?? `bounce: ${r.metric}`;
     default: return r.kind;
   }
 }
@@ -1512,7 +1520,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"preview" | "publish" | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "warn"; text: string } | null>(null);
-  const [adding, setAdding] = useState<{ kind: "trait_set" | "holds" | "signal"; metric: string; trait: string; needs: number; collection: string; label: string; description: string; points: number; group: string }>({
+  const [adding, setAdding] = useState<{ kind: AddKind; metric: string; trait: string; needs: number; collection: string; label: string; description: string; points: number; group: string }>({
     kind: "trait_set", metric: "posts30d", trait: "Background", needs: 1, collection: "seeker_phones", label: "", description: "", points: 50, group: "collector",
   });
 
@@ -1587,13 +1595,13 @@ function MeritsPointsPanel({ title }: { title: string }) {
 
   const addRule = () => {
     const a = adding;
-    const base = a.kind === "trait_set" ? `${a.trait.toLowerCase()}_set` : a.kind === "signal" ? `signal_${a.metric.toLowerCase()}` : `holds_${a.collection}`;
+    const base = a.kind === "trait_set" ? `${a.trait.toLowerCase()}_set` : a.kind === "signal" ? `signal_${a.metric.toLowerCase()}` : a.kind === "bounce_play" ? `bounce_${a.metric.toLowerCase()}` : `holds_${a.collection}`;
     let id = base;
     for (let i = 2; draft.some((r) => r.id === id); i++) id = `${base}_${i}`;
     const rule: MeritRule = {
       id, kind: a.kind, group: a.group, label: a.label.trim(), description: a.description.trim(), points: a.points, enabled: true,
       order: Math.max(0, ...draft.map((r) => r.order)) + 1,
-      ...(a.kind === "trait_set" ? { trait: a.trait, needs: a.needs } : a.kind === "signal" ? { metric: a.metric, needs: a.needs } : { collection: a.collection }),
+      ...(a.kind === "trait_set" ? { trait: a.trait, needs: a.needs } : a.kind === "signal" || a.kind === "bounce_play" ? { metric: a.metric, needs: a.needs } : { collection: a.collection }),
     };
     setDraft((rules) => [...rules, rule]);
     setAdding({ ...a, label: "", description: "" });
@@ -1649,8 +1657,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
                     </td>
                     <td className="py-1 pr-2">
                       {ruleCounts(r)}
-                      {(r.kind === "trait_set" || r.kind === "signal") && (
-                        <span className="ml-2 inline-flex items-center gap-2 whitespace-nowrap text-gray-400">needs <input type="number" min={1} max={100} value={Number.isNaN(r.needs) ? "" : r.needs} onChange={(e) => set(r.id, { needs: num(e.target.value) })} className="w-16" aria-label={`${r.label} needs`} /></span>
+                      {(r.kind === "trait_set" || r.kind === "signal" || r.kind === "bounce_play") && (
+                        <span className="ml-2 inline-flex items-center gap-2 whitespace-nowrap text-gray-400">needs <input type="number" min={1} max={METRICS_FOR[r.kind]?.[r.metric ?? ""]?.max ?? 100} value={Number.isNaN(r.needs) ? "" : r.needs} onChange={(e) => set(r.id, { needs: num(e.target.value) })} className="w-16" aria-label={`${r.label} needs`} /></span>
                       )}
                       {r.kind === "per_unlisted_monke" && " (points each)"}
                     </td>
@@ -1702,19 +1710,24 @@ function MeritsPointsPanel({ title }: { title: string }) {
         </ControlScroll>
 
         <details className="mt-3 text-xxs">
-          <summary className="cursor-pointer text-gray-400">add a merit (trait set, holding a collection, or signal activity)</summary>
+          <summary className="cursor-pointer text-gray-400">add a merit (trait set, holding a collection, signal activity or bounce games)</summary>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <select value={adding.kind} onChange={(e) => setAdding({ ...adding, kind: e.target.value as "trait_set" | "holds" | "signal", ...(e.target.value === "signal" ? { group: "signal" } : {}) })}>
+            <select value={adding.kind} onChange={(e) => {
+              const kind = e.target.value as AddKind;
+              const metrics = METRICS_FOR[kind];
+              setAdding({ ...adding, kind, ...(kind === "signal" ? { group: "signal" } : kind === "bounce_play" ? { group: "bounce" } : {}), ...(metrics && !(adding.metric in metrics) ? { metric: Object.keys(metrics)[0] } : {}) });
+            }}>
               <option value="trait_set">every value of a trait</option>
               <option value="holds">holds a collection</option>
               <option value="signal">signal activity on x</option>
+              <option value="bounce_play">playing monke bounce</option>
             </select>
-            {adding.kind === "signal" ? (
+            {adding.kind === "signal" || adding.kind === "bounce_play" ? (
               <>
                 <span>needs</span>
-                <input type="number" min={1} max={SIGNAL_METRICS[adding.metric]?.max ?? 100} value={adding.needs} onChange={(e) => setAdding({ ...adding, needs: num(e.target.value) })} className="w-14" />
+                <input type="number" min={1} max={METRICS_FOR[adding.kind][adding.metric]?.max ?? 100} value={adding.needs} onChange={(e) => setAdding({ ...adding, needs: num(e.target.value) })} className="w-14" />
                 <select value={adding.metric} onChange={(e) => setAdding({ ...adding, metric: e.target.value })}>
-                  {Object.entries(SIGNAL_METRICS).map(([k, v]) => <option key={k} value={k}>{v.text}</option>)}
+                  {Object.entries(METRICS_FOR[adding.kind]).map(([k, v]) => <option key={k} value={k}>{v.text}</option>)}
                 </select>
               </>
             ) : adding.kind === "trait_set" ? (
