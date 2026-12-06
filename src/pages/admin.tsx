@@ -1469,6 +1469,10 @@ const RULE_COLLECTIONS: Record<string, string> = {
   bounce_merit_1: "bounce merit i nft",
   bounce_merit_2: "bounce merit ii nft",
   bounce_merit_3: "bounce merit iii nft",
+  // Bounce characters and worlds owned now (not Studio's custom Monkes)
+  bounce_characters: "bounce character",
+  bounce_worlds: "bounce world",
+  bounce_shop: "bounce character or world",
 };
 
 function ruleCounts(r: MeritRule): string {
