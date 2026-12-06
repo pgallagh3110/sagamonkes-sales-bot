@@ -15,6 +15,7 @@ import { StrategyGrowth } from "../components/admin/StrategyGrowth";
 import { CrmAudiences, CrmInbox } from "../components/admin/CrmPanels";
 import { listedTraitValue } from "../../utils/traits";
 import { JobPill, JobProgress, JOB_NAMES, startError, type RunningJob } from "../components/admin/MeritsJob";
+import { CATEGORIES, ICON_NAMES, PixelIcon, categoryOf, categoryTitle, iconOf } from "../components/admin/meritCategories";
 
 // Saga Monkes control panel. Same shell as MonkeSignal: pixel wordmark, Sora text.
 const sora = Sora({ subsets: ["latin"], weight: ["400", "600"], variable: "--font-sora" });
@@ -1411,7 +1412,10 @@ function MeritsUpdatesPanel({ title }: { title: string }) {
 interface MeritRule {
   id: string;
   kind: string;
-  group: "holder" | "trifecta" | "general";
+  // A category (collector, saga_family, bounce, signal, community), or one of
+  // the groups used before them (holder, trifecta, general)
+  group: string;
+  icon?: string;
   label: string;
   description: string;
   points: number;
@@ -1444,7 +1448,6 @@ const RULE_COLLECTIONS: Record<string, string> = {
   datcats: "datcat",
   seeker_phones: "seeker genesis (activated seeker)",
 };
-const RULE_GROUPS: MeritRule["group"][] = ["holder", "trifecta", "general"];
 
 function ruleCounts(r: MeritRule): string {
   switch (r.kind) {
@@ -1471,7 +1474,8 @@ function describeChanges(from: MeritRule[], to: MeritRule[]): string[] {
     if ((old.needs ?? null) !== (r.needs ?? null)) bits.push(`needs ${old.needs} → ${r.needs}`);
     if (old.label !== r.label) bits.push(`renamed from "${old.label}"`);
     if (old.description !== r.description) bits.push("description changed");
-    if (old.group !== r.group) bits.push(`moved to ${r.group}`);
+    if (categoryOf(old) !== categoryOf(r)) bits.push(`moved to ${categoryTitle(categoryOf(r))}`);
+    if ((old.icon ?? null) !== (r.icon ?? null)) bits.push("icon changed");
     if (old.order !== r.order) bits.push("reordered");
     if (bits.length) out.push(`${r.label}: ${bits.join(", ")}`);
   }
@@ -1492,8 +1496,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"preview" | "publish" | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad" | "warn"; text: string } | null>(null);
-  const [adding, setAdding] = useState<{ kind: "trait_set" | "holds"; trait: string; needs: number; collection: string; label: string; description: string; points: number; group: MeritRule["group"] }>({
-    kind: "trait_set", trait: "Background", needs: 1, collection: "seekers", label: "", description: "", points: 50, group: "holder",
+  const [adding, setAdding] = useState<{ kind: "trait_set" | "holds"; trait: string; needs: number; collection: string; label: string; description: string; points: number; group: string }>({
+    kind: "trait_set", trait: "Background", needs: 1, collection: "seeker_phones", label: "", description: "", points: 50, group: "collector",
   });
 
   const load = useCallback(() => {
@@ -1603,14 +1607,28 @@ function MeritsPointsPanel({ title }: { title: string }) {
             </tr>
           </thead>
           <tbody>
-            {draft.map((r) => {
+            {CATEGORIES.map((cat) => {
+              const rows = draft.filter((r) => categoryOf(r) === cat.key);
+              if (!rows.length) return null;
+              return (
+                <Fragment key={cat.key}>
+                  <tr>
+                    <td colSpan={5} className="pb-1 pt-3" style={{ color: cat.colour }}>
+                      <span className="inline-flex items-center gap-2"><PixelIcon name={cat.icon} size={16} /> {cat.title}</span>
+                      <span className="ml-2 text-gray-500">{rows.filter((r) => r.enabled).length} on</span>
+                    </td>
+                  </tr>
+            {rows.map((r) => {
               const old = live.find((x) => x.id === r.id);
               const changed = !old || JSON.stringify(old) !== JSON.stringify(r);
               return (
                 <Fragment key={r.id}>
                   <tr className={`border-t border-gray-700 ${changed ? "text-amber-300" : ""} ${r.enabled ? "" : "opacity-60"}`}>
                     <td className="py-1 pr-2">
-                      <input type="text" value={r.label} onChange={(e) => set(r.id, { label: e.target.value })} className="w-full" maxLength={60} />
+                      <span className="flex items-center gap-2">
+                        <span style={{ color: cat.colour }}><PixelIcon name={iconOf(r)} /></span>
+                        <input type="text" value={r.label} onChange={(e) => set(r.id, { label: e.target.value })} className="w-full" maxLength={60} />
+                      </span>
                     </td>
                     <td className="py-1 pr-2">
                       {ruleCounts(r)}
@@ -1645,14 +1663,20 @@ function MeritsPointsPanel({ title }: { title: string }) {
                       <td colSpan={5} className="pb-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <input type="text" value={r.description} onChange={(e) => set(r.id, { description: e.target.value })} className="min-w-[20rem] flex-1" maxLength={300} placeholder="shown on the website's help" />
-                          <select value={r.group} onChange={(e) => set(r.id, { group: e.target.value as MeritRule["group"] })}>
-                            {RULE_GROUPS.map((g) => <option key={g} value={g}>{g} bonuses</option>)}
+                          <select value={categoryOf(r)} onChange={(e) => set(r.id, { group: e.target.value })} title="category on the website">
+                            {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
+                          </select>
+                          <select value={iconOf(r)} onChange={(e) => set(r.id, { icon: e.target.value })} title="icon on the website">
+                            {ICON_NAMES.map((i) => <option key={i} value={i}>{i}</option>)}
                           </select>
                           <input type="number" value={r.order} onChange={(e) => set(r.id, { order: num(e.target.value) })} className="w-16" title="order on the website" />
                         </div>
                       </td>
                     </tr>
                   )}
+                </Fragment>
+              );
+            })}
                 </Fragment>
               );
             })}
@@ -1682,8 +1706,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
             <input type="text" value={adding.label} onChange={(e) => setAdding({ ...adding, label: e.target.value })} placeholder="label, e.g. all backgrounds" maxLength={60} />
             <input type="text" value={adding.description} onChange={(e) => setAdding({ ...adding, description: e.target.value })} placeholder="description for the website" className="min-w-[16rem] flex-1" maxLength={300} />
             <input type="number" min={0} value={adding.points} onChange={(e) => setAdding({ ...adding, points: num(e.target.value) })} className="w-20" />
-            <select value={adding.group} onChange={(e) => setAdding({ ...adding, group: e.target.value as MeritRule["group"] })}>
-              {RULE_GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
+            <select value={adding.group} onChange={(e) => setAdding({ ...adding, group: e.target.value })} title="category">
+              {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
             </select>
             <button type="button" onClick={addRule} disabled={!adding.label.trim() || !adding.description.trim()} className="monke-button">add</button>
           </div>
