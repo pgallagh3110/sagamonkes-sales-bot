@@ -154,6 +154,7 @@ body:has(.control) {
     #090d0c;
   color: #f7fbfa;
   font-family: var(--font-sora), "Sora", sans-serif;
+  font-size: 13px;
 }
 
 .control p,
@@ -223,7 +224,7 @@ body:has(.control) {
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.03);
   color: #dfe7e4;
-  font-size: 8px;
+  font-size: 9px;
   padding: 10px 12px;
 }
 
@@ -257,6 +258,7 @@ body:has(.control) {
 
 .control-content {
   min-width: 0;
+  max-width: calc(240px + 1440px);
   margin-left: 240px;
   padding: 0 32px 88px;
 }
@@ -266,7 +268,8 @@ body:has(.control) {
   top: var(--control-offset);
   z-index: 25;
   margin: 0 -32px;
-  padding: 10px 32px 10px;
+  margin-bottom: 20px;
+  padding: 14px 32px 14px;
   background: linear-gradient(rgba(9, 13, 12, 0.97), rgba(9, 13, 12, 0.92));
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(12px);
@@ -275,7 +278,7 @@ body:has(.control) {
 .control-pin h2 {
   margin: 0;
   color: #f7fbfa;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.35;
   text-transform: lowercase;
@@ -285,8 +288,8 @@ body:has(.control) {
   margin: 4px 0 0;
   max-width: 44rem;
   color: #9aa8a4;
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .control-scroll {
@@ -320,7 +323,7 @@ body:has(.control) {
   gap: 12px;
   margin-top: 10px;
   color: #9aa8a4;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .control-pager .monke-button:disabled {
@@ -411,7 +414,7 @@ body:has(.control) {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.03);
   color: #9e9e9e;
-  font-size: 8px;
+  font-size: 9px;
   padding: 10px 12px;
   cursor: pointer;
 }
@@ -433,7 +436,7 @@ body:has(.control) {
   border-left: 2px solid transparent;
   background: transparent;
   color: #aeb8b5;
-  font-size: 8px;
+  font-size: 9px;
   line-height: 1.45;
   text-align: left;
   padding: 10px 10px;
@@ -647,5 +650,180 @@ body:has(.control) {
   .job-progress__pulse,
   .job-progress__bar.is-busy span {
     animation: none;
+  }
+}
+
+/* ---- Readability: one panel, stat and table style for every screen ---------
+   Same family as merits.sagamonkes.com: dark panels with a faint green edge,
+   pixel-font labels, Sora for anything you read. */
+.control-panel {
+  border: 1px solid rgba(121, 255, 211, 0.16);
+  background: rgba(12, 18, 16, 0.72);
+  padding: 18px 20px;
+}
+
+.control-panel__title {
+  margin: 0 0 14px;
+  color: #f7fbfa;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-transform: lowercase;
+}
+
+.control-stat {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.control-stat__label {
+  color: #8fa19c;
+  font-family: "Dogica Pixel", monospace;
+  font-size: 9px;
+  text-transform: lowercase;
+}
+
+.control-stat__value {
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tables: even padding, quiet pixel headers, numbers lined up, a hover row.
+   Inside .control-scroll the header stays put while the rows scroll. */
+.control table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.control th {
+  padding: 10px 12px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  color: #8fa19c;
+  font-family: "Dogica Pixel", monospace;
+  font-size: 9px;
+  font-weight: 400 !important;
+  line-height: 1.4;
+  text-align: left;
+  text-transform: lowercase;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.control td {
+  padding: 9px 12px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  line-height: 1.45;
+  vertical-align: middle;
+}
+
+.control tbody tr:first-child > td {
+  border-top: 0;
+}
+
+.control tbody tr:hover > td {
+  background: rgba(0, 240, 181, 0.04);
+}
+
+.control th.text-right,
+.control td.text-right {
+  text-align: right;
+}
+
+.control th.text-center,
+.control td.text-center {
+  text-align: center;
+}
+
+.control-scroll thead th {
+  box-shadow: inset 0 -1px rgba(255, 255, 255, 0.14);
+}
+
+/* Inputs: quiet edges that light up green when in use */
+.control input[type='text'],
+.control input[type='number'],
+.control input[type='search'],
+.control input[type='date'],
+.control input[type='url'],
+.control input:not([type]),
+.control select,
+.control textarea {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.35);
+  color: #f7fbfa;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 7px 10px;
+}
+
+.control input:focus,
+.control select:focus,
+.control textarea:focus {
+  border-color: #00f0b5;
+  outline: none;
+}
+
+.control input[type='checkbox'] {
+  border-width: 1px;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+/* Small actions on a table row (edit, remove) */
+.control-row-action {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: #c4cfcc;
+  font-size: 8px;
+  line-height: 1;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.control-row-action:hover,
+.control-row-action[aria-expanded="true"] {
+  border-color: #00f0b5;
+  color: #00f0b5;
+}
+
+.control-row-action--danger {
+  color: #f08a8a;
+}
+
+.control-row-action--danger:hover {
+  border-color: #f08a8a;
+  color: #f08a8a;
+}
+
+/* Dark scrollbars, so scroll boxes don't show a bright white track */
+.control {
+  scrollbar-color: rgba(121, 255, 211, 0.28) rgba(255, 255, 255, 0.04);
+  scrollbar-width: thin;
+}
+
+.control ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.control ::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.control ::-webkit-scrollbar-thumb {
+  background: rgba(121, 255, 211, 0.28);
+}
+
+/* Small screens: tables scroll sideways inside their box, never the page */
+@media (max-width: 767px) {
+  .control-panel {
+    padding: 14px;
+  }
+
+  .control-scroll {
+    max-height: 60vh;
   }
 }

@@ -14,6 +14,7 @@ import { CommunityApprovals } from "../components/admin/CommunityApprovals";
 import { StrategyGrowth } from "../components/admin/StrategyGrowth";
 import { CrmAudiences, CrmInbox } from "../components/admin/CrmPanels";
 import { listedTraitValue } from "../../utils/traits";
+import { ControlScroll } from "../components/admin/ControlChrome";
 import { JobPill, JobProgress, JOB_NAMES, startError, type RunningJob } from "../components/admin/MeritsJob";
 import { CATEGORIES, ICON_NAMES, PixelIcon, categoryOf, categoryTitle, iconOf } from "../components/admin/meritCategories";
 
@@ -112,8 +113,8 @@ const roleColor = (c: number) => (c ? `#${c.toString(16).padStart(6, "0")}` : "#
 // ---- Building blocks -------------------------------------------------------
 function Panel({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={`border-2 border-white bg-monke-bg p-4 ${className}`}>
-      {title && <h3 className="mb-3 text-xs font-bold lowercase">{title}</h3>}
+    <section className={`control-panel ${className}`}>
+      {title && <h3 className="control-panel__title">{title}</h3>}
       {children}
     </section>
   );
@@ -510,9 +511,9 @@ function HealthPanel({ title, settings }: { title: string; settings: Settings | 
 function Stat({ label, value, detail, tone }: { label: string; value: string; detail?: string; tone?: "ok" | "warn" | "bad" }) {
   const color = tone === "ok" ? "text-monke-green" : tone === "warn" ? "text-amber-300" : tone === "bad" ? "text-red-400" : "text-white";
   return (
-    <div className="border-2 border-white p-3">
-      <div className="text-xxs lowercase text-gray-400">{label}</div>
-      <div className={`mt-2 text-base font-bold ${color}`}>{value}</div>
+    <div className="control-stat">
+      <div className="control-stat__label">{label}</div>
+      <div className={`control-stat__value ${color}`}>{value}</div>
       {detail && <div className="mt-1 truncate text-xxs text-gray-500" title={detail}>{detail}</div>}
     </div>
   );
@@ -872,38 +873,38 @@ function ApiKeysPanel() {
 
 function KeyTable({ keys, action }: { keys: ApiKeySummary[]; action: (k: ApiKeySummary) => ReactNode }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse border border-gray-200 text-left text-xxs">
+    <ControlScroll>
+      <table className="w-full border-collapse text-left text-xxs">
         <thead>
           <tr>
             {["name", "key", "can use", "limit", "last used", "made", ""].map((h) => (
-              <th key={h} className="border border-gray-300 p-2 font-bold">{h}</th>
+              <th key={h} className="p-2">{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {keys.map((k) => (
             <tr key={k.prefix}>
-              <td className="border border-gray-300 p-2">{k.name}</td>
-              <td className="border border-gray-300 p-2"><code className="text-xs">{k.prefix}…</code></td>
-              <td className="border border-gray-300 p-2">
+              <td className="p-2">{k.name}</td>
+              <td className="p-2"><code className="text-xs">{k.prefix}…</code></td>
+              <td className="p-2">
                 {k.scopes.map((s) => (
                   <span key={s} className={`mr-1 inline-block border px-1.5 py-0.5 ${s === "discord" ? "border-amber-300 text-amber-300" : "border-gray-400"}`}>{s}</span>
                 ))}
               </td>
-              <td className="border border-gray-300 p-2 tabular-nums">{k.perMinute}/min</td>
-              <td className="border border-gray-300 p-2">{ago(k.lastUsedAt)}</td>
-              <td className="border border-gray-300 p-2 text-gray-400">
+              <td className="p-2 tabular-nums">{k.perMinute}/min</td>
+              <td className="p-2">{ago(k.lastUsedAt)}</td>
+              <td className="p-2 text-gray-400">
                 {ago(k.createdAt)}
                 {k.createdBy ? ` by ${k.createdBy}` : ""}
                 {k.revokedAt && <span className="block text-red-400">revoked {ago(k.revokedAt)}{k.revokedBy ? ` by ${k.revokedBy}` : ""}</span>}
               </td>
-              <td className="border border-gray-300 p-2 text-right">{action(k)}</td>
+              <td className="p-2 text-right">{action(k)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </ControlScroll>
   );
 }
 
@@ -1002,12 +1003,12 @@ function EndpointDoc({ e }: { e: Endpoint }) {
 
 function DocTable({ head, rows }: { head: string[]; rows: string[][] }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse border border-gray-200 text-left">
+    <ControlScroll>
+      <table className="w-full border-collapse text-left text-xxs">
         <thead>
           <tr>
             {head.map((h, i) => (
-              <th key={i} className="border border-gray-300 p-2 font-bold">{h}</th>
+              <th key={i} className="p-2">{h}</th>
             ))}
           </tr>
         </thead>
@@ -1015,7 +1016,7 @@ function DocTable({ head, rows }: { head: string[]; rows: string[][] }) {
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((c, j) => (
-                <td key={j} className={`border border-gray-300 p-2 ${j === 0 ? "whitespace-nowrap" : ""}`}>
+                <td key={j} className={`p-2 ${j === 0 ? "whitespace-nowrap" : ""}`}>
                   {j === 0 ? <code className="text-xs">{c}</code> : c}
                 </td>
               ))}
@@ -1023,7 +1024,7 @@ function DocTable({ head, rows }: { head: string[]; rows: string[][] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ControlScroll>
   );
 }
 
@@ -1154,7 +1155,7 @@ function OverviewPanel({
         </section>
       )}
 
-      <button onClick={() => goTo("alerts")} className="text-left text-xxs text-gray-400 hover:text-monke-green">
+      <button onClick={() => goTo("alerts")} className="mt-4 text-left text-xxs text-gray-400 hover:text-monke-green">
         discord alerts: {data.alerts.enabled ? "on" : "off"} · change in mechamonke → alerts
       </button>
     </div>
@@ -1607,7 +1608,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
       </PagePin>
 
       <Panel title="merits" className="mt-6">
-        <table className="w-full border-collapse text-left text-xxs">
+        <ControlScroll tall>
+        <table className="w-full min-w-[820px] border-collapse text-left text-xxs">
           <thead>
             <tr className="text-gray-400">
               <th className="py-1 pr-2 font-normal">merit</th>
@@ -1644,7 +1646,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
                     <td className="py-1 pr-2">
                       {ruleCounts(r)}
                       {(r.kind === "trait_set" || r.kind === "signal") && (
-                        <> (needs <input type="number" min={1} max={100} value={Number.isNaN(r.needs) ? "" : r.needs} onChange={(e) => set(r.id, { needs: num(e.target.value) })} className="w-14" />)</>
+                        <span className="ml-2 inline-flex items-center gap-2 whitespace-nowrap text-gray-400">needs <input type="number" min={1} max={100} value={Number.isNaN(r.needs) ? "" : r.needs} onChange={(e) => set(r.id, { needs: num(e.target.value) })} className="w-16" aria-label={`${r.label} needs`} /></span>
                       )}
                       {r.kind === "per_unlisted_monke" && " (points each)"}
                     </td>
@@ -1654,8 +1656,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
                     <td className="py-1 pr-2">
                       <input type="checkbox" checked={r.enabled} onChange={(e) => set(r.id, { enabled: e.target.checked })} aria-label={`${r.label} on`} />
                     </td>
-                    <td className="py-1 text-right">
-                      <button type="button" onClick={() => setWording(wording === r.id ? null : r.id)} className="text-gray-400 underline">wording</button>
+                    <td className="whitespace-nowrap py-1 text-right">
+                      <button type="button" onClick={() => setWording(wording === r.id ? null : r.id)} className="control-row-action" aria-expanded={wording === r.id}>wording</button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1663,7 +1665,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
                           if (old && !window.confirm(`Remove "${r.label}"? Holders lose its points when you publish. It stays in the history.`)) return;
                           setDraft((rules) => rules.filter((x) => x.id !== r.id));
                         }}
-                        className="ml-2 text-red-400 underline"
+                        className="control-row-action control-row-action--danger ml-2"
                       >
                         remove
                       </button>
@@ -1693,6 +1695,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
             })}
           </tbody>
         </table>
+        </ControlScroll>
 
         <details className="mt-3 text-xxs">
           <summary className="cursor-pointer text-gray-400">add a merit (trait set, holding a collection, or signal activity)</summary>
@@ -1800,7 +1803,8 @@ function MeritsPointsPanel({ title }: { title: string }) {
 
       <details className="mt-6 text-xxs">
         <summary className="cursor-pointer text-gray-400">history ({versions.length} version{versions.length > 1 ? "s" : ""})</summary>
-        <table className="mt-2 w-full border-collapse text-left">
+        <ControlScroll className="mt-2">
+        <table className="w-full border-collapse text-left">
           <tbody>
             {versions.map((v) => {
               const prev = versions.find((x) => x.version === v.version - 1);
@@ -1825,6 +1829,7 @@ function MeritsPointsPanel({ title }: { title: string }) {
             })}
           </tbody>
         </table>
+        </ControlScroll>
       </details>
     </div>
   );

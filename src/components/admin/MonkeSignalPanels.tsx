@@ -41,8 +41,8 @@ function Box({
   children: React.ReactNode;
 }) {
   return (
-    <section className="border-2 border-white bg-monke-bg p-4">
-      <h3 className="mb-4 text-xs font-bold lowercase">{title}</h3>
+    <section className="control-panel">
+      <h3 className="control-panel__title">{title}</h3>
       {children}
     </section>
   );
@@ -429,13 +429,14 @@ function SignalSettings() {
         <input
           type="number"
           min={0}
-          step={1}
-          value={Math.round(settings[key] / 1_000_000)}
+          step={0.01}
+          // Dollars and cents (budgets are stored in millionths of a dollar)
+          value={Math.round(settings[key] / 10_000) / 100}
           onChange={(event) => {
             const dollars = Number(event.target.value);
             setSettings({
               ...settings,
-              [key]: Number.isFinite(dollars) ? Math.max(0, Math.round(dollars)) * 1_000_000 : 0,
+              [key]: Number.isFinite(dollars) ? Math.max(0, Math.round(dollars * 100)) * 10_000 : 0,
             });
           }}
           className="w-full"
@@ -462,7 +463,7 @@ function SignalSettings() {
             <input value={reason} onChange={(event) => setReason(event.target.value)} className="w-full" />
           </label>
         </div>
-        <p className="mt-3 text-xxs text-gray-500">Budgets are dollars — type 5 for $5. Pull history uses a one-run allowance and does not permanently raise these.</p>
+        <p className="mt-3 text-xxs text-gray-500">Budgets are dollars — type 5 for $5, 0.25 for 25¢. Pull history uses a one-run allowance and does not permanently raise these.</p>
         <button onClick={save} className="monke-button mt-4">save revision {settings.revision + 1}</button>
       </Box>
       {settings.discovery && (
