@@ -19,8 +19,8 @@ Everything else (MonkeSignal, MonkeVision, Bounce, Mongo) Control already has.
 ## Routes
 
 - `GET /api/bot/summary/health`
-- `GET /api/bot/summary/signal`
-- `GET /api/bot/summary/credits`
+- `GET /api/bot/summary/signal` — MonkeSignal `status` + `jobs` (`paused` = `emergencyPaused`; polls = `jobs[].type === "poll"`)
+- `GET /api/bot/summary/credits` — spend from `status.usage`; caps from `settings.settings.*BudgetMicroUsd`
 - `GET /api/bot/summary/approvals`
 - `GET /api/bot/summary/merits`
 - `GET /api/bot/summary/bounce`

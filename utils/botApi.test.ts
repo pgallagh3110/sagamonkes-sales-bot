@@ -5,6 +5,69 @@ import { authorizeBot, handleBotRequest, parseOperatorIds, type BotDeps, type Bo
 const KEY = "k".repeat(32);
 const OPS = ["111111111111111111", "222222222222222222"];
 
+/** Exact MonkeSignal GET status shape Control already consumes. */
+const SIGNAL_STATUS_LIVE = {
+  enabled: true,
+  emergencyPaused: false,
+  lastSuccessfulRun: "2026-12-06T10:00:00.000Z",
+  queues: { pending: 3, failed: 1 },
+  usage: { todayMicroUsd: 125_000, monthMicroUsd: 2_500_000 },
+  asOf: "2026-12-06T11:55:00.000Z",
+};
+
+const SIGNAL_STATUS_PAUSED = {
+  ...SIGNAL_STATUS_LIVE,
+  enabled: false,
+  emergencyPaused: true,
+  asOf: "2026-12-06T11:58:00.000Z",
+};
+
+/** Exact MonkeSignal GET settings shape (caps live here). */
+const SIGNAL_SETTINGS = {
+  settings: {
+    dailyBudgetMicroUsd: 5_000_000,
+    monthlyBudgetMicroUsd: 50_000_000,
+    runBudgetMicroUsd: 1_000_000,
+  },
+};
+
+/** Exact MonkeSignal GET jobs shape for scheduled searches. */
+const SIGNAL_JOBS = {
+  jobs: [
+    {
+      type: "poll",
+      state: "succeeded",
+      createdAt: "2026-12-06T10:00:00.000Z",
+      counters: {
+        summary: {
+          streams: [
+            { streamId: "saga-main", state: "ok", pages: 2, observed: 14, error: null },
+            { streamId: "saga-alt", state: "ok", pages: 1, observed: 3, error: null },
+          ],
+        },
+      },
+    },
+    {
+      type: "classify",
+      state: "queued",
+      createdAt: "2026-12-06T10:01:00.000Z",
+    },
+    {
+      type: "poll",
+      state: "failed",
+      createdAt: "2026-12-06T09:00:00.000Z",
+      errorMessage: "provider timeout",
+      counters: {
+        summary: {
+          streams: [
+            { streamId: "saga-main", state: "error", pages: 0, observed: 0, error: "rate limited" },
+          ],
+        },
+      },
+    },
+  ],
+};
+
 function req(overrides: Partial<BotRequest> = {}): BotRequest {
   return {
     method: "GET",
@@ -41,7 +104,18 @@ function deps(overrides: Partial<BotDeps> = {}): BotDeps {
         ],
       },
     }),
-    signalGet: async () => ({ ok: true, status: 200, body: { paused: false, enabled: true, lastSuccessfulRun: "2026-12-06T10:00:00.000Z" } }),
+    signalGet: async (path) => {
+      if (path === "status") {
+        return { ok: true, status: 200, body: SIGNAL_STATUS_LIVE };
+      }
+      if (path === "settings") {
+        return { ok: true, status: 200, body: SIGNAL_SETTINGS };
+      }
+      if (path === "jobs") {
+        return { ok: true, status: 200, body: SIGNAL_JOBS };
+      }
+      return { ok: false, status: 404, body: { error: `unexpected signal path ${path}` } };
+    },
     signalPause: async () => ({ ok: true, status: 200, body: { paused: true } }),
     communityApplications: async () => ({
       ok: true,
@@ -152,4 +226,80 @@ test("bounce uses the last complete week", async () => {
   assert.equal(result.body.weekStart, "2026-11-24");
   assert.equal(result.body.players, 40);
   assert.equal(result.body.buyers, 8);
+});
+
+test("signal summary uses status + poll jobs (no guessed fields)", async () => {
+  const paths: string[] = [];
+  const result = await handleBotRequest(
+    req({ path: "summary/signal" }),
+    deps({
+      signalGet: async (path) => {
+        paths.push(path);
+        if (path === "status") return { ok: true, status: 200, body: SIGNAL_STATUS_LIVE };
+        if (path === "jobs") return { ok: true, status: 200, body: SIGNAL_JOBS };
+        return { ok: false, status: 404, body: { error: path } };
+      },
+    }),
+  );
+  assert.equal(result.status, 200);
+  assert.deepEqual(paths.sort(), ["jobs", "status"]);
+  assert.equal(result.body.paused, false);
+  assert.equal(result.body.enabled, true);
+  assert.equal(result.body.lastSuccessfulRun, SIGNAL_STATUS_LIVE.lastSuccessfulRun);
+  assert.equal(result.body.classificationQueue, 3);
+  assert.equal(result.body.failedQueue, 1);
+  assert.equal(result.body.asOf, SIGNAL_STATUS_LIVE.asOf);
+  assert.deepEqual(result.body.recentPolls, [
+    {
+      at: "2026-12-06T10:00:00.000Z",
+      state: "succeeded",
+      newPosts: 17,
+      error: null,
+    },
+    {
+      at: "2026-12-06T09:00:00.000Z",
+      state: "failed",
+      newPosts: 0,
+      error: "rate limited",
+    },
+  ]);
+});
+
+test("emergencyPaused status must show as paused", async () => {
+  const result = await handleBotRequest(
+    req({ path: "summary/signal" }),
+    deps({
+      signalGet: async (path) => {
+        if (path === "status") return { ok: true, status: 200, body: SIGNAL_STATUS_PAUSED };
+        if (path === "jobs") return { ok: true, status: 200, body: { jobs: [] } };
+        return { ok: false, status: 404, body: { error: path } };
+      },
+    }),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(result.body.paused, true);
+  assert.equal(result.body.enabled, false);
+});
+
+test("credits spend comes from status.usage; caps from settings", async () => {
+  const paths: string[] = [];
+  const result = await handleBotRequest(
+    req({ path: "summary/credits" }),
+    deps({
+      signalGet: async (path) => {
+        paths.push(path);
+        if (path === "status") return { ok: true, status: 200, body: SIGNAL_STATUS_LIVE };
+        if (path === "settings") return { ok: true, status: 200, body: SIGNAL_SETTINGS };
+        return { ok: false, status: 404, body: { error: path } };
+      },
+    }),
+  );
+  assert.equal(result.status, 200);
+  assert.deepEqual(paths.sort(), ["settings", "status"]);
+  assert.equal(result.body.spentTodayMicroUsd, 125_000);
+  assert.equal(result.body.spentMonthMicroUsd, 2_500_000);
+  assert.equal(result.body.dayCapMicroUsd, 5_000_000);
+  assert.equal(result.body.monthCapMicroUsd, 50_000_000);
+  assert.equal(result.body.runCapMicroUsd, 1_000_000);
+  assert.equal(result.body.reservedMicroUsd, null);
 });

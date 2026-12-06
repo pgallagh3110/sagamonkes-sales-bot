@@ -122,57 +122,70 @@ export async function handleBotRequest(req: BotRequest, deps: BotDeps): Promise<
       return { status: status.status >= 500 ? 502 : status.status, body: { error: "Couldn't read MonkeSignal status" } };
     }
     const body = status.body ?? {};
-    const jobItems = Array.isArray(jobs.body?.items)
-      ? jobs.body.items
-      : Array.isArray(jobs.body?.jobs)
-        ? jobs.body.jobs
-        : [];
+    const jobItems = Array.isArray(jobs.body?.jobs) ? jobs.body.jobs : [];
     const polls = jobItems
-      .filter((job: any) => String(job?.kind ?? job?.type ?? job?.name ?? "").toLowerCase().includes("poll")
-        || String(job?.stream ?? "").length > 0
-        || String(job?.job ?? "").toLowerCase().includes("poll"))
+      .filter((job: any) => job?.type === "poll")
       .slice(0, 5)
-      .map((job: any) => ({
-        at: job.finishedAt ?? job.updatedAt ?? job.startedAt ?? null,
-        state: job.state ?? job.status ?? "unknown",
-        newPosts: typeof job.newPosts === "number" ? job.newPosts : (typeof job.posts === "number" ? job.posts : null),
-        error: typeof job.error === "string" ? job.error.slice(0, 160) : null,
-      }));
+      .map((job: any) => {
+        const streams = Array.isArray(job?.counters?.summary?.streams)
+          ? job.counters.summary.streams
+          : [];
+        const observed = streams.reduce(
+          (sum: number, stream: any) => sum + (typeof stream?.observed === "number" ? stream.observed : 0),
+          0,
+        );
+        const streamError = streams.find((stream: any) => typeof stream?.error === "string" && stream.error)?.error;
+        const error =
+          typeof streamError === "string"
+            ? streamError.slice(0, 160)
+            : typeof job?.errorMessage === "string"
+              ? job.errorMessage.slice(0, 160)
+              : null;
+        return {
+          at: typeof job?.createdAt === "string" ? job.createdAt : null,
+          state: typeof job?.state === "string" ? job.state : "unknown",
+          newPosts: streams.length ? observed : null,
+          error,
+        };
+      });
     return {
       status: 200,
       body: {
-        asOf: asOf(now),
-        enabled: body.enabled !== false,
-        paused: Boolean(body.paused ?? body.pause?.active),
-        lastSuccessfulRun: body.lastSuccessfulRun ?? body.lastSuccessAt ?? null,
-        classificationQueue: typeof body.classificationQueue === "number"
-          ? body.classificationQueue
-          : (typeof body.pendingClassification === "number" ? body.pendingClassification : null),
+        asOf: typeof body.asOf === "string" ? body.asOf : asOf(now),
+        enabled: Boolean(body.enabled),
+        paused: Boolean(body.emergencyPaused),
+        lastSuccessfulRun: typeof body.lastSuccessfulRun === "string" ? body.lastSuccessfulRun : null,
+        classificationQueue: typeof body.queues?.pending === "number" ? body.queues.pending : null,
+        failedQueue: typeof body.queues?.failed === "number" ? body.queues.failed : null,
         recentPolls: polls,
       },
     };
   }
 
   if (method === "GET" && path === "summary/credits") {
-    const [status, usage] = await Promise.all([
+    const [status, settings] = await Promise.all([
       deps.signalGet("status", operatorId),
-      deps.signalGet("usage?period=day", operatorId),
+      deps.signalGet("settings", operatorId),
     ]);
-    if (!status.ok && !usage.ok) {
-      return { status: 502, body: { error: "Couldn't read MonkeSignal spend" } };
+    if (!status.ok) {
+      return { status: status.status >= 500 ? 502 : status.status, body: { error: "Couldn't read MonkeSignal spend" } };
+    }
+    if (!settings.ok) {
+      return { status: settings.status >= 500 ? 502 : settings.status, body: { error: "Couldn't read MonkeSignal caps" } };
     }
     const statusBody = status.body ?? {};
-    const usageBody = usage.body ?? {};
+    const caps = settings.body?.settings ?? {};
     return {
       status: 200,
       body: {
-        asOf: asOf(now),
+        asOf: typeof statusBody.asOf === "string" ? statusBody.asOf : asOf(now),
         note: "MonkeSignal's own count, not SocialData's balance",
-        spentTodayMicroUsd: usageBody.spentMicroUsd ?? usageBody.day?.spentMicroUsd ?? statusBody.spentTodayMicroUsd ?? null,
-        spentMonthMicroUsd: usageBody.month?.spentMicroUsd ?? statusBody.spentMonthMicroUsd ?? null,
-        dayCapMicroUsd: usageBody.day?.limitMicroUsd ?? statusBody.dayCapMicroUsd ?? null,
-        monthCapMicroUsd: usageBody.month?.limitMicroUsd ?? statusBody.monthCapMicroUsd ?? null,
-        reservedMicroUsd: usageBody.reservedMicroUsd ?? statusBody.reservedMicroUsd ?? null,
+        spentTodayMicroUsd: typeof statusBody.usage?.todayMicroUsd === "number" ? statusBody.usage.todayMicroUsd : null,
+        spentMonthMicroUsd: typeof statusBody.usage?.monthMicroUsd === "number" ? statusBody.usage.monthMicroUsd : null,
+        dayCapMicroUsd: typeof caps.dailyBudgetMicroUsd === "number" ? caps.dailyBudgetMicroUsd : null,
+        monthCapMicroUsd: typeof caps.monthlyBudgetMicroUsd === "number" ? caps.monthlyBudgetMicroUsd : null,
+        runCapMicroUsd: typeof caps.runBudgetMicroUsd === "number" ? caps.runBudgetMicroUsd : null,
+        reservedMicroUsd: null,
       },
     };
   }
