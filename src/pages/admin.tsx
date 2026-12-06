@@ -354,7 +354,7 @@ function Dashboard() {
       </div>
 
       {dirty && (
-        <div className="fixed inset-x-0 bottom-12 z-50 border-t-2 border-white bg-monke-bg">
+        <div className="fixed inset-x-0 bottom-10 z-50 border-t border-monke-green/40 bg-monke-bg">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
             <span className="text-xxs text-amber-300">you have unsaved changes</span>
             <div className="flex gap-2">
@@ -420,7 +420,10 @@ function SideMenu({ tab, setTab, problems }: { tab: Tab; setTab: (t: Tab) => voi
               onClick={() => toggleSection(index)}
             >
               {section.title}
-              <span>{expanded ? "–" : "+"}</span>
+              <span className="control-folder__meta">
+                {!expanded && <span>{section.tabs.length}</span>}
+                <span className="control-folder__chevron" aria-hidden>›</span>
+              </span>
             </button>
             {expanded && (
               <ul className="control-links">
@@ -678,7 +681,7 @@ function TraitPings({
 // ---- Settings --------------------------------------------------------------
 function SettingsPanel({ settings, setSettings }: { settings: Settings; setSettings: (s: Settings) => void }) {
   return (
-    <div className="max-w-xl space-y-6">
+    <div className="grid max-w-5xl items-start gap-4 lg:grid-cols-2">
       <Panel title="listing cooldown">
         <p className="mb-3 text-xxs leading-relaxed text-gray-300">
           Don&apos;t post the same Monke&apos;s listing again within this many hours of its last posted listing (any seller, any price). 0 turns it off.
@@ -712,17 +715,18 @@ function SettingsPanel({ settings, setSettings }: { settings: Settings; setSetti
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between py-2">
-      <span className="text-xxs">{label}</span>
+    <label className="flex cursor-pointer items-center gap-3 py-2">
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-5 w-10 border-2 transition ${checked ? "border-monke-green bg-monke-green" : "border-white bg-transparent"}`}
+        className={`relative h-5 w-10 shrink-0 border transition ${checked ? "border-monke-green bg-monke-green" : "border-gray-500 bg-transparent"}`}
       >
-        <span className={`absolute top-0.5 h-3 w-3 transition-all ${checked ? "left-[22px] bg-black" : "left-0.5 bg-white"}`} />
+        <span className={`absolute top-[3px] h-3 w-3 transition-all ${checked ? "left-[23px] bg-black" : "left-[3px] bg-gray-300"}`} />
       </button>
+      <span className="text-xs">{label}</span>
+      <span className={`text-xxs ${checked ? "text-monke-green" : "text-gray-500"}`}>{checked ? "on" : "off"}</span>
     </label>
   );
 }
