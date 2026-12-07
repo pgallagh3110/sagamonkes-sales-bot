@@ -15,6 +15,7 @@ import { StrategyGrowth } from "../components/admin/StrategyGrowth";
 import { CrmAudiences, CrmInbox } from "../components/admin/CrmPanels";
 import { listedTraitValue } from "../../utils/traits";
 import { ControlScroll } from "../components/admin/ControlChrome";
+import MeritsStatsPanel from "../components/admin/MeritsStatsPanel";
 import { JobPill, JobProgress, JOB_NAMES, startError, type RunningJob } from "../components/admin/MeritsJob";
 import { CATEGORIES, ICON_NAMES, PixelIcon, categoryOf, categoryTitle, iconOf } from "../components/admin/meritCategories";
 
@@ -54,13 +55,13 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "points" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community" | "growth" | "audiences" | "inbox";
+type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "points" | "community" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community" | "growth" | "audiences" | "inbox";
 
 // The side menu: one section per app. A new page is one more line here.
 const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] = [
   { title: null, tabs: [{ id: "overview", label: "overview" }] },
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
-  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "points", label: "points" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
+  { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "points", label: "points" }, { id: "community", label: "community" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
   { title: "mechamonke", tabs: [{ id: "weekly", label: "weekly post" }, { id: "alerts", label: "alerts" }] },
   { title: "strategy", tabs: [{ id: "growth", label: "growth" }, { id: "audiences", label: "audiences" }, { id: "inbox", label: "inbox" }] },
   { title: "monkesignal", tabs: [
@@ -299,7 +300,7 @@ function Dashboard() {
 
   const botTab = tab === "health" || tab === "pings" || tab === "settings";
   const title = pageTitle(tab);
-  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
+  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "community" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
 
   return (
     <div>
@@ -333,6 +334,7 @@ function Dashboard() {
       {tab === "settings" && settings && <SettingsPanel settings={settings} setSettings={setSettings} />}
       {tab === "updates" && <MeritsUpdatesPanel title={title} />}
       {tab === "points" && <MeritsPointsPanel title={title} />}
+      {tab === "community" && <MeritsStatsPanel pin={(children) => <PagePin title={title} lede="the holder community on merits, from the summary saved after every update: the same numbers as the website's /stats and mecha monke.">{children}</PagePin>} />}
       {tab === "weekly" && <WeeklyPostPanel />}
       {tab === "keys" && <ApiKeysPanel />}
       {tab === "docs" && <ApiDocsPanel />}
