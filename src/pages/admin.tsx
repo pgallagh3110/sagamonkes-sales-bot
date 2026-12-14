@@ -14,6 +14,7 @@ import { CommunityApprovals } from "../components/admin/CommunityApprovals";
 import { StrategyGrowth } from "../components/admin/StrategyGrowth";
 import { CrmAudiences, CrmInbox } from "../components/admin/CrmPanels";
 import { listedTraitValue } from "../../utils/traits";
+import { seasonState, todayLocal, type SeasonState } from "../../utils/danceSeason";
 import { ControlScroll } from "../components/admin/ControlChrome";
 import MeritsStatsPanel from "../components/admin/MeritsStatsPanel";
 import { JobPill, JobProgress, JOB_NAMES, startError, type RunningJob } from "../components/admin/MeritsJob";
@@ -717,7 +718,9 @@ function SettingsPanel({ settings, setSettings }: { settings: Settings; setSetti
   );
 }
 
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+// pending: on, but not in effect yet (amber instead of green)
+function Toggle({ label, checked, onChange, pending = false, status }: { label: string; checked: boolean; onChange: (v: boolean) => void; pending?: boolean; status?: string }) {
+  const onLook = pending ? "border-amber-300 bg-amber-300" : "border-monke-green bg-monke-green";
   return (
     <label className="flex cursor-pointer items-center gap-3 py-2">
       <button
@@ -725,12 +728,12 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-5 w-10 shrink-0 border transition ${checked ? "border-monke-green bg-monke-green" : "border-gray-500 bg-transparent"}`}
+        className={`relative h-5 w-10 shrink-0 border transition ${checked ? onLook : "border-gray-500 bg-transparent"}`}
       >
         <span className={`absolute top-[3px] h-3 w-3 transition-all ${checked ? "left-[23px] bg-black" : "left-[3px] bg-gray-300"}`} />
       </button>
       <span className="text-xs">{label}</span>
-      <span className={`text-xxs ${checked ? "text-monke-green" : "text-gray-500"}`}>{checked ? "on" : "off"}</span>
+      <span className={`text-xxs ${checked ? (pending ? "text-amber-300" : "text-monke-green") : "text-gray-500"}`}>{status ?? (checked ? "on" : "off")}</span>
     </label>
   );
 }
@@ -1993,33 +1996,79 @@ function WeeklyPostPanel() {
 }
 
 // ---- MonkeDance ------------------------------------------------------------
+type DanceKind = "moves" | "eyes" | "mouths" | "wear" | "backgrounds" | "phrases";
+const DANCE_KINDS: DanceKind[] = ["moves", "eyes", "mouths", "wear", "backgrounds", "phrases"];
+type DanceSeason = { on: boolean; from: string; to: string };
 interface DanceForm {
-  christmas: { on: boolean; from: string; to: string };
-  hidden: { moves: string[]; backgrounds: string[]; phrases: string[] };
+  seasons: Record<string, DanceSeason>;
+  hidden: Record<DanceKind, string[]>;
   ticker: string;
 }
+interface DanceItem {
+  id: string;
+  name: string;
+  season: string | null;
+}
 interface DanceData {
-  settings: { christmas: { on: boolean; from: string | null; to: string | null }; hidden: DanceForm["hidden"]; ticker: string[]; updatedAt?: string; updatedBy?: string; isDefault?: boolean };
-  catalog: { moves: { id: string; name: string }[]; backgrounds: { id: string; season: string | null }[]; phrases: { id: string; season: string | null }[]; wear: { id: string; season: string | null }[] } | null;
+  settings: {
+    seasons: Record<string, { on: boolean; from: string | null; to: string | null }>;
+    hidden: Partial<Record<DanceKind, string[]>>;
+    ticker: string[];
+    updatedAt?: string;
+    updatedBy?: string;
+    isDefault?: boolean;
+  };
+  catalog: ({ seasons: { id: string; name: string }[] } & Record<DanceKind, DanceItem[]>) | null;
   catalogError: string | null;
   site: string;
 }
-const toForm = (s: DanceData["settings"]): DanceForm => ({
-  christmas: { on: s.christmas.on, from: s.christmas.from ?? "", to: s.christmas.to ?? "" },
-  hidden: { moves: [...s.hidden.moves], backgrounds: [...s.hidden.backgrounds], phrases: [...s.hidden.phrases] },
+const toDanceForm = (s: DanceData["settings"], seasonIds: string[]): DanceForm => ({
+  seasons: Object.fromEntries(
+    [...new Set([...seasonIds, ...Object.keys(s.seasons)])].map((id) => {
+      const c = s.seasons[id];
+      return [id, { on: !!c?.on, from: c?.from ?? "", to: c?.to ?? "" }];
+    }),
+  ),
+  hidden: Object.fromEntries(DANCE_KINDS.map((k) => [k, [...(s.hidden[k] ?? [])]])) as Record<DanceKind, string[]>,
   ticker: s.ticker.join("\n"),
 });
+const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toLowerCase();
+const SEASON_LOOK: Record<SeasonState, string> = {
+  live: "border-monke-green text-monke-green",
+  scheduled: "border-amber-300 text-amber-300",
+  ended: "border-gray-600 text-gray-500",
+  off: "border-gray-700 text-gray-500",
+};
+function seasonWords(c: DanceSeason, state: SeasonState) {
+  if (state === "live") return c.to ? `live until ${shortDate(c.to)}` : "live";
+  if (state === "scheduled") return `starts ${shortDate(c.from)}`;
+  if (state === "ended") return `ended ${shortDate(c.to)}`;
+  return "off";
+}
 
-function ShowList({ hidden, items, onToggle }: { hidden: string[]; items: { id: string; label: string; season: string | null }[]; onToggle: (id: string, shown: boolean) => void }) {
+// one tick box per option. A seasonal option only appears while its season is
+// on; while the season is still to start it shows amber, not green.
+function ShowList({ items, hidden, states, seasonName, onToggle }: {
+  items: DanceItem[];
+  hidden: string[];
+  states: Record<string, SeasonState>;
+  seasonName: (id: string) => string;
+  onToggle: (id: string, shown: boolean) => void;
+}) {
+  const visible = items.filter((it) => !it.season || states[it.season] === "live" || states[it.season] === "scheduled");
+  if (!visible.length) return <p className="text-xxs text-gray-500">nothing here yet</p>;
   return (
     <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
-      {items.map((it) => (
-        <label key={it.id} className="flex cursor-pointer items-center gap-2 py-1 text-xxs">
-          <input type="checkbox" checked={!hidden.includes(it.id)} onChange={(e) => onToggle(it.id, e.target.checked)} />
-          <span>{it.label}</span>
-          {it.season && <span className="text-gray-500">{it.season}</span>}
-        </label>
-      ))}
+      {visible.map((it) => {
+        const on = !hidden.includes(it.id), pending = !!it.season && states[it.season] === "scheduled";
+        return (
+          <label key={it.id} className="flex cursor-pointer items-center gap-2 py-1 text-xxs">
+            <input type="checkbox" checked={on} onChange={(e) => onToggle(it.id, e.target.checked)} className={pending ? "checked:!border-amber-300 checked:!bg-amber-300" : ""} />
+            <span className={pending ? "text-amber-300" : ""}>{it.name}</span>
+            {it.season && <span className={pending ? "text-amber-300/70" : "text-gray-500"}>{seasonName(it.season).toLowerCase()}{pending ? " · not live yet" : ""}</span>}
+          </label>
+        );
+      })}
     </div>
   );
 }
@@ -2035,7 +2084,7 @@ function DancePanel({ title }: { title: string }) {
     api<DanceData>("/api/admin/dance")
       .then((d) => {
         setData(d);
-        setForm(toForm(d.settings));
+        setForm(toDanceForm(d.settings, d.catalog?.seasons.map((x) => x.id) ?? []));
       })
       .catch((e) => setError(e.message));
   }, []);
@@ -2044,21 +2093,22 @@ function DancePanel({ title }: { title: string }) {
   if (error) return <Note tone="bad">{error}</Note>;
   if (!data || !form) return <p className="text-xs">loading…</p>;
 
-  const s = data.settings;
-  const dirty = JSON.stringify(form) !== JSON.stringify(toForm(s));
+  const s = data.settings, c = data.catalog;
+  const seasonIds = c?.seasons.map((x) => x.id) ?? [];
+  const dirty = JSON.stringify(form) !== JSON.stringify(toDanceForm(s, seasonIds));
   const tickerLines = form.ticker.split("\n").map((l) => l.trim()).filter(Boolean);
-  const today = new Date().toLocaleDateString("en-CA");
-  const live = form.christmas.on && (!form.christmas.from || today >= form.christmas.from) && (!form.christmas.to || today <= form.christmas.to);
+  const today = todayLocal();
+  const states = Object.fromEntries(Object.entries(form.seasons).map(([id, v]) => [id, seasonState({ on: v.on, from: v.from || null, to: v.to || null }, today)]));
+  const seasonName = (id: string) => c?.seasons.find((x) => x.id === id)?.name ?? id;
+  const setSeason = (id: string, patch: Partial<DanceSeason>) => setForm({ ...form, seasons: { ...form.seasons, [id]: { ...form.seasons[id], ...patch } } });
 
   const save = async () => {
     setBusy(true);
     setMsg(null);
     try {
-      await api("/api/admin/dance", {
-        method: "PUT",
-        body: JSON.stringify({ christmas: { on: form.christmas.on, from: form.christmas.from || null, to: form.christmas.to || null }, hidden: form.hidden, ticker: tickerLines }),
-      });
-      setMsg({ tone: "ok", text: "Saved. The site picks it up within a minute." });
+      const seasons = Object.fromEntries(Object.entries(form.seasons).map(([id, v]) => [id, { on: v.on, from: v.from || null, to: v.to || null }]));
+      await api("/api/admin/dance", { method: "PUT", body: JSON.stringify({ seasons, hidden: form.hidden, ticker: tickerLines }) });
+      setMsg({ tone: "ok", text: "Saved. The site picks it up within a minute; scheduled seasons go live on their start date by themselves." });
       load();
     } catch (e: any) {
       setMsg({ tone: "bad", text: e.message });
@@ -2066,34 +2116,51 @@ function DancePanel({ title }: { title: string }) {
       setBusy(false);
     }
   };
-
-  const toggle = (kind: keyof DanceForm["hidden"], id: string, shown: boolean) => {
+  const toggle = (kind: DanceKind, id: string, shown: boolean) => {
     const set = new Set(form.hidden[kind]);
     if (shown) set.delete(id);
     else set.add(id);
     setForm({ ...form, hidden: { ...form.hidden, [kind]: [...set] } });
   };
-  const c = data.catalog;
 
   return (
-    <PagePin title={title} lede="what the monkedance site shows. saved here, it reaches the site within a minute; if the site can't reach this, it shows everything except christmas.">
+    <PagePin title={title} lede="what the monkedance site shows. saved here, it reaches the site within a minute; if the site can't reach this, it shows everything except seasonal items.">
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Panel title="christmas">
+        <Panel title="seasonal">
           <p className="mb-3 text-xxs leading-relaxed text-gray-300">
-            While on (and between the dates, if set), the site adds the christmas backgrounds, the santa hat and antlers, and the christmas phrases. Leave a date empty for no limit.
+            Each season adds its own options while it&apos;s on and between its dates. Switch one on with future dates and it goes live by itself on the day. Leave a date
+            empty for no limit.
           </p>
-          <div className="max-w-xs">
-            <Toggle label="show christmas" checked={form.christmas.on} onChange={(v) => setForm({ ...form, christmas: { ...form.christmas, on: v } })} />
-          </div>
-          <div className="mt-2 flex flex-wrap gap-3">
-            {(["from", "to"] as const).map((k) => (
-              <label key={k} className="block">
-                <span className="mb-1 block text-xxs text-gray-400">{k}</span>
-                <input type="date" value={form.christmas[k]} onChange={(e) => setForm({ ...form, christmas: { ...form.christmas, [k]: e.target.value } })} className="border border-gray-700 bg-monke-bg px-2 py-1" />
-              </label>
-            ))}
-          </div>
-          <p className={`mt-3 text-xxs ${live ? "text-monke-green" : "text-gray-500"}`}>{live ? "christmas is showing today." : "christmas isn't showing today."}</p>
+          {!c ? (
+            <Note tone="warn">Couldn&apos;t read the seasons from {data.site} ({data.catalogError}).</Note>
+          ) : (
+            <div className="divide-y divide-gray-800">
+              {c.seasons.map(({ id, name }) => {
+                const v = form.seasons[id], state = states[id];
+                const extras = DANCE_KINDS.map((k) => [k, c[k].filter((it) => it.season === id).length] as const).filter(([, n]) => n);
+                return (
+                  <div key={id} className="py-3">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-xs font-bold">{name}</span>
+                      <span className={`border px-2 py-0.5 text-xxs ${SEASON_LOOK[state]}`}>{seasonWords(v, state)}</span>
+                    </div>
+                    <p className="mt-1 text-xxs text-gray-500">{extras.map(([k, n]) => `${n} ${n === 1 ? k.replace(/s$/, "") : k}`).join(" · ")}</p>
+                    <div className="mt-2 flex flex-wrap items-end gap-3">
+                      <div className="w-28">
+                        <Toggle label="" checked={v.on} pending={state === "scheduled"} status={state === "scheduled" ? "pending" : state === "ended" ? "ended" : undefined} onChange={(on) => setSeason(id, { on })} />
+                      </div>
+                      {(["from", "to"] as const).map((k) => (
+                        <label key={k} className="block">
+                          <span className="mb-1 block text-xxs text-gray-400">{k}</span>
+                          <input type="date" value={v[k]} onChange={(e) => setSeason(id, { [k]: e.target.value })} className="border border-gray-700 bg-monke-bg px-2 py-1" />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </Panel>
 
         <Panel title="ticker">
@@ -2106,22 +2173,19 @@ function DancePanel({ title }: { title: string }) {
 
         <Panel title="shown on the site" className="lg:col-span-2">
           {!c ? (
-            <Note tone="warn">Couldn&apos;t read the options from {data.site} ({data.catalogError}). Christmas and the ticker can still be saved.</Note>
+            <Note tone="warn">Couldn&apos;t read the options from {data.site} ({data.catalogError}). Seasons and the ticker can still be saved.</Note>
           ) : (
             <div className="space-y-4">
-              <p className="text-xxs leading-relaxed text-gray-300">Untick anything the site shouldn&apos;t offer. Christmas items only appear while christmas is showing.</p>
-              <div>
-                <h4 className="mb-1 text-xxs text-gray-400">moves</h4>
-                <ShowList hidden={form.hidden.moves} onToggle={(id, shown) => toggle("moves", id, shown)} items={c.moves.map((m) => ({ id: m.id, label: m.name, season: null }))} />
-              </div>
-              <div>
-                <h4 className="mb-1 text-xxs text-gray-400">backgrounds</h4>
-                <ShowList hidden={form.hidden.backgrounds} onToggle={(id, shown) => toggle("backgrounds", id, shown)} items={c.backgrounds.map((b) => ({ id: b.id, label: b.id, season: b.season }))} />
-              </div>
-              <div>
-                <h4 className="mb-1 text-xxs text-gray-400">phrases</h4>
-                <ShowList hidden={form.hidden.phrases} onToggle={(id, shown) => toggle("phrases", id, shown)} items={c.phrases.map((p) => ({ id: p.id, label: p.id, season: p.season }))} />
-              </div>
+              <p className="text-xxs leading-relaxed text-gray-300">
+                Untick anything the site shouldn&apos;t offer. Seasonal options appear here while their season is on: <span className="text-monke-green">green</span> when live,{" "}
+                <span className="text-amber-300">amber</span> while the season is still to start.
+              </p>
+              {DANCE_KINDS.map((k) => (
+                <div key={k}>
+                  <h4 className="mb-1 text-xxs text-gray-400">{k}</h4>
+                  <ShowList items={c[k]} hidden={form.hidden[k]} states={states} seasonName={seasonName} onToggle={(id, shown) => toggle(k, id, shown)} />
+                </div>
+              ))}
             </div>
           )}
         </Panel>

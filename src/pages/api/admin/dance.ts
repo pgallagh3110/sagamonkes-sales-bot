@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 // MonkeDance (Control → monkedance → dance).
 //   GET   the settings, plus the site's own list of options to choose from
-//   PUT   save { christmas, hidden, ticker }; the site picks it up within a minute
+//   PUT   save { seasons, hidden, ticker }; the site picks it up within a minute
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
@@ -26,6 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { settings, errors } = checkDanceSettings(req.body);
   if (!settings) return res.status(400).json({ error: errors.join("; ") });
   await saveDanceSettings(db, settings, admin.name);
-  console.log(`MonkeDance settings saved by ${admin.name} (${admin.discordId}): christmas ${settings.christmas.on ? "on" : "off"}`);
+  const on = Object.entries(settings.seasons).filter(([, c]) => c.on).map(([id]) => id);
+  console.log(`MonkeDance settings saved by ${admin.name} (${admin.discordId}): seasons on: ${on.join(", ") || "none"}`);
   return res.status(200).json({ settings: await getDanceSettings(db) });
 }
