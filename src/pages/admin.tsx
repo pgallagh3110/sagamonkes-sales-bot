@@ -55,13 +55,14 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-type Tab = "overview" | "health" | "pings" | "settings" | "updates" | "points" | "community" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community" | "growth" | "audiences" | "inbox";
+type Tab = "overview" | "dance" | "health" | "pings" | "settings" | "updates" | "points" | "community" | "keys" | "docs" | "weekly" | "alerts" | MonkeSignalView | "signal-community" | "growth" | "audiences" | "inbox";
 
 // The side menu: one section per app. A new page is one more line here.
 const SECTIONS: { title: string | null; tabs: { id: Tab; label: string }[] }[] = [
   { title: null, tabs: [{ id: "overview", label: "overview" }] },
   { title: "sales bot", tabs: [{ id: "health", label: "health" }, { id: "pings", label: "trait pings" }, { id: "settings", label: "settings" }] },
   { title: "monkemerits", tabs: [{ id: "updates", label: "updates" }, { id: "points", label: "points" }, { id: "community", label: "community" }, { id: "keys", label: "api keys" }, { id: "docs", label: "api docs" }] },
+  { title: "monkedance", tabs: [{ id: "dance", label: "dance" }] },
   { title: "mechamonke", tabs: [{ id: "weekly", label: "weekly post" }, { id: "alerts", label: "alerts" }] },
   { title: "strategy", tabs: [{ id: "growth", label: "growth" }, { id: "audiences", label: "audiences" }, { id: "inbox", label: "inbox" }] },
   { title: "monkesignal", tabs: [
@@ -300,7 +301,7 @@ function Dashboard() {
 
   const botTab = tab === "health" || tab === "pings" || tab === "settings";
   const title = pageTitle(tab);
-  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "community" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
+  const titledInside = tab === "health" || tab === "pings" || tab === "updates" || tab === "points" || tab === "community" || tab === "dance" || tab === "overview" || (tab.startsWith("signal-") && tab !== "signal-community");
 
   return (
     <div>
@@ -335,6 +336,7 @@ function Dashboard() {
       {tab === "updates" && <MeritsUpdatesPanel title={title} />}
       {tab === "points" && <MeritsPointsPanel title={title} />}
       {tab === "community" && <MeritsStatsPanel pin={(children) => <PagePin title={title} lede="the holder community on merits, from the summary saved after every update: the same numbers as the website's /stats and mecha monke.">{children}</PagePin>} />}
+      {tab === "dance" && <DancePanel title={title} />}
       {tab === "weekly" && <WeeklyPostPanel />}
       {tab === "keys" && <ApiKeysPanel />}
       {tab === "docs" && <ApiDocsPanel />}
@@ -1987,5 +1989,149 @@ function WeeklyPostPanel() {
         )}
       </Panel>
     </div>
+  );
+}
+
+// ---- MonkeDance ------------------------------------------------------------
+interface DanceForm {
+  christmas: { on: boolean; from: string; to: string };
+  hidden: { moves: string[]; backgrounds: string[]; phrases: string[] };
+  ticker: string;
+}
+interface DanceData {
+  settings: { christmas: { on: boolean; from: string | null; to: string | null }; hidden: DanceForm["hidden"]; ticker: string[]; updatedAt?: string; updatedBy?: string; isDefault?: boolean };
+  catalog: { moves: { id: string; name: string }[]; backgrounds: { id: string; season: string | null }[]; phrases: { id: string; season: string | null }[]; wear: { id: string; season: string | null }[] } | null;
+  catalogError: string | null;
+  site: string;
+}
+const toForm = (s: DanceData["settings"]): DanceForm => ({
+  christmas: { on: s.christmas.on, from: s.christmas.from ?? "", to: s.christmas.to ?? "" },
+  hidden: { moves: [...s.hidden.moves], backgrounds: [...s.hidden.backgrounds], phrases: [...s.hidden.phrases] },
+  ticker: s.ticker.join("\n"),
+});
+
+function ShowList({ hidden, items, onToggle }: { hidden: string[]; items: { id: string; label: string; season: string | null }[]; onToggle: (id: string, shown: boolean) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3">
+      {items.map((it) => (
+        <label key={it.id} className="flex cursor-pointer items-center gap-2 py-1 text-xxs">
+          <input type="checkbox" checked={!hidden.includes(it.id)} onChange={(e) => onToggle(it.id, e.target.checked)} />
+          <span>{it.label}</span>
+          {it.season && <span className="text-gray-500">{it.season}</span>}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function DancePanel({ title }: { title: string }) {
+  const [data, setData] = useState<DanceData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState<DanceForm | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+
+  const load = useCallback(() => {
+    api<DanceData>("/api/admin/dance")
+      .then((d) => {
+        setData(d);
+        setForm(toForm(d.settings));
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  if (error) return <Note tone="bad">{error}</Note>;
+  if (!data || !form) return <p className="text-xs">loading…</p>;
+
+  const s = data.settings;
+  const dirty = JSON.stringify(form) !== JSON.stringify(toForm(s));
+  const tickerLines = form.ticker.split("\n").map((l) => l.trim()).filter(Boolean);
+  const today = new Date().toLocaleDateString("en-CA");
+  const live = form.christmas.on && (!form.christmas.from || today >= form.christmas.from) && (!form.christmas.to || today <= form.christmas.to);
+
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("/api/admin/dance", {
+        method: "PUT",
+        body: JSON.stringify({ christmas: { on: form.christmas.on, from: form.christmas.from || null, to: form.christmas.to || null }, hidden: form.hidden, ticker: tickerLines }),
+      });
+      setMsg({ tone: "ok", text: "Saved. The site picks it up within a minute." });
+      load();
+    } catch (e: any) {
+      setMsg({ tone: "bad", text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = (kind: keyof DanceForm["hidden"], id: string, shown: boolean) => {
+    const set = new Set(form.hidden[kind]);
+    if (shown) set.delete(id);
+    else set.add(id);
+    setForm({ ...form, hidden: { ...form.hidden, [kind]: [...set] } });
+  };
+  const c = data.catalog;
+
+  return (
+    <PagePin title={title} lede="what the monkedance site shows. saved here, it reaches the site within a minute; if the site can't reach this, it shows everything except christmas.">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Panel title="christmas">
+          <p className="mb-3 text-xxs leading-relaxed text-gray-300">
+            While on (and between the dates, if set), the site adds the christmas backgrounds, the santa hat and antlers, and the christmas phrases. Leave a date empty for no limit.
+          </p>
+          <div className="max-w-xs">
+            <Toggle label="show christmas" checked={form.christmas.on} onChange={(v) => setForm({ ...form, christmas: { ...form.christmas, on: v } })} />
+          </div>
+          <div className="mt-2 flex flex-wrap gap-3">
+            {(["from", "to"] as const).map((k) => (
+              <label key={k} className="block">
+                <span className="mb-1 block text-xxs text-gray-400">{k}</span>
+                <input type="date" value={form.christmas[k]} onChange={(e) => setForm({ ...form, christmas: { ...form.christmas, [k]: e.target.value } })} className="border border-gray-700 bg-monke-bg px-2 py-1" />
+              </label>
+            ))}
+          </div>
+          <p className={`mt-3 text-xxs ${live ? "text-monke-green" : "text-gray-500"}`}>{live ? "christmas is showing today." : "christmas isn't showing today."}</p>
+        </Panel>
+
+        <Panel title="ticker">
+          <p className="mb-3 text-xxs leading-relaxed text-gray-300">
+            One line per item, plain text, at most 10 lines of 80 characters. Leave it empty for the site&apos;s own ticker (counts, gif or mp4, share on x).
+          </p>
+          <textarea value={form.ticker} onChange={(e) => setForm({ ...form, ticker: e.target.value })} rows={6} className="w-full border border-gray-700 bg-monke-bg p-2 text-xs" placeholder="the site's own ticker" />
+          <p className="mt-1 text-xxs text-gray-500">{tickerLines.length ? `${tickerLines.length} line${tickerLines.length === 1 ? "" : "s"}` : "using the site's own ticker"}</p>
+        </Panel>
+
+        <Panel title="shown on the site" className="lg:col-span-2">
+          {!c ? (
+            <Note tone="warn">Couldn&apos;t read the options from {data.site} ({data.catalogError}). Christmas and the ticker can still be saved.</Note>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xxs leading-relaxed text-gray-300">Untick anything the site shouldn&apos;t offer. Christmas items only appear while christmas is showing.</p>
+              <div>
+                <h4 className="mb-1 text-xxs text-gray-400">moves</h4>
+                <ShowList hidden={form.hidden.moves} onToggle={(id, shown) => toggle("moves", id, shown)} items={c.moves.map((m) => ({ id: m.id, label: m.name, season: null }))} />
+              </div>
+              <div>
+                <h4 className="mb-1 text-xxs text-gray-400">backgrounds</h4>
+                <ShowList hidden={form.hidden.backgrounds} onToggle={(id, shown) => toggle("backgrounds", id, shown)} items={c.backgrounds.map((b) => ({ id: b.id, label: b.id, season: b.season }))} />
+              </div>
+              <div>
+                <h4 className="mb-1 text-xxs text-gray-400">phrases</h4>
+                <ShowList hidden={form.hidden.phrases} onToggle={(id, shown) => toggle("phrases", id, shown)} items={c.phrases.map((p) => ({ id: p.id, label: p.id, season: p.season }))} />
+              </div>
+            </div>
+          )}
+        </Panel>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button onClick={save} disabled={busy || !dirty} className="monke-button monke-button-active">save</button>
+        <a href={data.site} target="_blank" rel="noopener noreferrer" className="text-xxs text-monke-green">open the site ↗</a>
+        <span className="text-xxs text-gray-500">{s.isDefault ? "using defaults (nothing saved yet)" : `saved ${ago(s.updatedAt)}${s.updatedBy ? ` by ${s.updatedBy}` : ""}`}</span>
+      </div>
+      {msg && <div className="mt-3"><Note tone={msg.tone}>{msg.text}</Note></div>}
+    </PagePin>
   );
 }
